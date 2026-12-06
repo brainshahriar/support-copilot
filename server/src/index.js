@@ -7,7 +7,13 @@ import { errorHandler, notFound } from "./middleware/errorHandler.js";
 
 const app = express();
 
-app.use(cors());
+// Only the frontend may call this API from a browser.
+// CORS_ORIGIN can list several origins, comma-separated.
+const allowedOrigins = (process.env.CORS_ORIGIN || "http://localhost:3000")
+  .split(",")
+  .map((origin) => origin.trim());
+
+app.use(cors({ origin: allowedOrigins }));
 app.use(express.json({ limit: "100kb" }));
 
 app.get("/api/health", (req, res) => {

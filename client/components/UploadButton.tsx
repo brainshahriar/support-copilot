@@ -1,0 +1,67 @@
+"use client";
+
+import { useRef, useState } from "react";
+import { uploadDocument } from "@/lib/api";
+
+type Status =
+  | { kind: "idle" }
+  | { kind: "uploading"; filename: string }
+  | { kind: "done"; message: string }
+  | { kind: "error"; message: string };
+
+// File picker that sends a PDF to POST /api/ingest and reports the result.
+export function UploadButton() {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [status, setStatus] = useState<Status>({ kind: "idle" });
+
+  async function handleFile(file: File) {
+    setStatus({ kind: "uploading", filename: file.name });
+    try {
+      const result = await uploadDocument(file);
+      setStatus({
+        kind: "done",
+        message: `Added ${result.filename}: ${result.pages} pages, ${result.chunks} chunks.`,
+      });
+    } catch (err) {
+      setStatus({ kind: "error", message: (err as Error).message });
+    } finally {
+      // Reset so picking the same file again still triggers onChange.
+      if (inputRef.current) inputRef.current.value = "";
+    }
+  }
+
+  const uploading = status.kind === "uploading";
+
+  return (
+    <div className="flex flex-col items-end gap-1">
+      {/* The real file input is visually hidden but stays inside the label,
+          so it remains keyboard-focusable and the label shows its focus ring. */}
+      <label
+        className={`cursor-pointer rounded-md border border-zinc-300 px-3 py-1.5 text-sm font-medium hover:bg-zinc-100 focus-within:ring-2 focus-within:ring-zinc-400 dark:border-zinc-700 dark:hover:bg-zinc-800 ${
+          uploading ? "pointer-events-none opacity-50" : ""
+        }`}
+      >
+        {uploading ? "Uploading…" : "Upload PDF"}
+        <input
+          ref={inputRef}
+          type="file"
+          accept="application/pdf,.pdf"
+          className="sr-only"
+          disabled={uploading}
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) handleFile(file);
+          }}
+        />
+      </label>
+
+      <p role="status" aria-live="polite" className="min-h-4 text-xs">
+        {status.kind === "uploading" && (
+          <span className="text-zinc-500">Processing {status.filename}… (large files can take a minute)</span>
+        )}
+        {status.kind === "done" && <span className="text-green-700 dark:text-green-400">{status.message}</span>}
+        {status.kind === "error" && <span className="text-red-600 dark:text-red-400">{status.message}</span>}
+      </p>
+    </div>
+  );
+}
