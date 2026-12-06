@@ -4,6 +4,11 @@ import { RecursiveCharacterTextSplitter } from "@langchain/textsplitters";
 import { Document } from "@langchain/core/documents";
 import { getVectorStore } from "./vectorStore.js";
 
+// A problem with the uploaded file itself (422): safe to show to the user.
+function userError(message) {
+  return Object.assign(new Error(message), { status: 422, expose: true });
+}
+
 export const DEFAULT_CHUNK_SIZE = 1000;
 export const DEFAULT_CHUNK_OVERLAP = 200;
 
@@ -18,7 +23,12 @@ export async function ingestFile(
   const filename = path.basename(filePath);
 
   // 1. Load: one Document per PDF page.
-  const pages = await new PDFLoader(filePath).load();
+  let pages;
+  try {
+    pages = await new PDFLoader(filePath).load();
+  } catch {
+    throw userError(`${filename} could not be read. Is it a valid, non-password-protected PDF?`);
+  }
 
   // 2. Split: overlapping chunks, so a sentence cut at a boundary survives in one of them.
   const splitter = new RecursiveCharacterTextSplitter({ chunkSize, chunkOverlap });
@@ -40,7 +50,7 @@ export async function ingestFile(
     );
 
   if (chunks.length === 0) {
-    throw new Error(
+    throw userError(
       `No text could be extracted from ${filename}. It may be a scanned (image-only) PDF.`,
     );
   }
