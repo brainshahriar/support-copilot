@@ -7,3 +7,7 @@ build
 chroma_data
 *.log
 .DS_Store
+
+# uploaded source documents (keep the folder, not the files)
+server/documents/*
+!server/documents/.gitkeep

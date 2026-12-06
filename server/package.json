@@ -4,16 +4,24 @@
   "description": "",
   "scripts": {
     "dev": "node --watch src/index.js",
-    "start": "node src/index.js"
+    "start": "node src/index.js",
+    "ingest": "node scripts/ingest.js",
+    "inspect": "node scripts/inspect.js"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "type": "module",
   "dependencies": {
+    "@langchain/community": "^1.1.29",
+    "@langchain/core": "^1.5.2",
+    "@langchain/google-genai": "^2.3.8",
+    "@langchain/textsplitters": "^1.0.2",
+    "chromadb": "^3.5.0",
     "cors": "^2.8.6",
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
+    "pdf-parse": "^2.4.5",
     "zod": "^4.6.7"
   }
 }
