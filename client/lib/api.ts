@@ -1,7 +1,9 @@
 // All calls to the Express API live here, so components never build URLs themselves.
 
+// Mirrors answerSchema in server/src/rag/answerSchema.js. Keep the two in sync.
 export type Source = { doc: string; page: number | null };
-export type ChatResponse = { answer: string; sources: Source[] };
+export type Confidence = "high" | "medium" | "low";
+export type ChatResponse = { answer: string; sources: Source[]; confidence: Confidence };
 export type IngestResponse = { filename: string; pages: number; chunks: number };
 
 function apiUrl(path: string): string {
@@ -37,8 +39,8 @@ export function askQuestion(question: string): Promise<ChatResponse> {
 }
 
 type StreamHandlers = {
-  onToken: (text: string) => void;
-  onSources: (sources: Source[]) => void;
+  onToken: (text: string) => void; // live preview of the answer text
+  onResult: (result: ChatResponse) => void; // the validated final answer, sources and confidence
   signal?: AbortSignal;
 };
 
@@ -48,7 +50,7 @@ type StreamHandlers = {
  * Resolves when the server sends "done"; rejects on an "error" event or a failed request.
  * Aborting `signal` closes the connection, and the server then stops generating.
  */
-export async function streamQuestion(question: string, { onToken, onSources, signal }: StreamHandlers) {
+export async function streamQuestion(question: string, { onToken, onResult, signal }: StreamHandlers) {
   let res: Response;
   try {
     res = await fetch(apiUrl("/api/chat/stream"), {
@@ -88,7 +90,7 @@ export async function streamQuestion(question: string, { onToken, onSources, sig
         const payload = JSON.parse(data);
 
         if (event === "token") onToken(payload.text);
-        else if (event === "sources") onSources(payload.sources);
+        else if (event === "result") onResult(payload);
         else if (event === "error") throw new Error(payload.error);
         else if (event === "done") return;
       }

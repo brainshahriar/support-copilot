@@ -22,8 +22,8 @@ chatRouter.post("/", async (req, res) => {
 });
 
 // POST /api/chat/stream   body: { "question": "..." }   →   Server-Sent Events:
-//   event: token     data: {"text":"..."}          (many: the answer, piece by piece)
-//   event: sources   data: {"sources":[...]}       (once, after the answer)
+//   event: token     data: {"text":"..."}          (many: a live preview of the answer)
+//   event: result    data: {"answer","sources","confidence"}  (once: the validated final answer)
 //   event: done      data: {}                      (once, the stream is complete)
 //   event: error     data: {"error":"..."}         (instead of the rest, if something fails)
 chatRouter.post("/stream", async (req, res) => {
@@ -53,8 +53,12 @@ chatRouter.post("/stream", async (req, res) => {
 
   try {
     for await (const part of streamAnswer(question, { signal: controller.signal })) {
-      if (part.type === "token") send("token", { text: part.text });
-      else send("sources", { sources: part.sources });
+      if (part.type === "token") {
+        send("token", { text: part.text });
+      } else {
+        const { answer, sources, confidence } = part;
+        send("result", { answer, sources, confidence });
+      }
     }
     send("done", {});
   } catch (err) {

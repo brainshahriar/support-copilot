@@ -11,10 +11,11 @@ if (!question) {
 
 try {
   const started = Date.now();
-  const { answer, sources } = await answerQuestion(question);
+  const { answer, sources, confidence } = await answerQuestion(question);
 
   console.log(`\nQuestion: ${question}\n`);
   console.log(`Answer:\n${answer}\n`);
+  console.log(`Confidence: ${confidence}\n`);
 
   if (sources.length > 0) {
     console.log("Sources:");

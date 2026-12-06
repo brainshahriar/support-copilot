@@ -5,7 +5,7 @@ export function SourceChips({ sources }: { sources: Source[] }) {
   if (sources.length === 0) return null;
 
   return (
-    <ul className="mt-2 flex flex-wrap gap-1.5" aria-label="Sources">
+    <ul className="flex flex-wrap gap-1.5" aria-label="Sources">
       {sources.map(({ doc, page }) => (
         <li
           key={`${doc}-${page}`}

@@ -60,6 +60,11 @@ export function toClientError(err) {
     return { status: err.status, body: { error: message } };
   }
 
+  // 502: the AI answered, but not in the required format (after one retry).
+  if (err.status === 502) {
+    return { status: 502, body: { error: "The AI returned an unexpected answer. Please try again." } };
+  }
+
   if (isRateLimit(err)) {
     return {
       status: 503,

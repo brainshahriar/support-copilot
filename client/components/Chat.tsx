@@ -1,12 +1,20 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { streamQuestion, type Source } from "@/lib/api";
+import { streamQuestion, type Confidence, type Source } from "@/lib/api";
+import { ConfidenceBadge } from "./ConfidenceBadge";
 import { SourceChips } from "./SourceChips";
 
 type Message =
   | { id: string; role: "user"; content: string }
-  | { id: string; role: "assistant"; content: string; sources: Source[]; status: AnswerStatus }
+  | {
+      id: string;
+      role: "assistant";
+      content: string;
+      sources: Source[];
+      confidence?: Confidence;
+      status: AnswerStatus;
+    }
   | { id: string; role: "error"; content: string };
 
 type AnswerStatus = "streaming" | "done" | "stopped";
@@ -55,7 +63,9 @@ export function Chat() {
       await streamQuestion(question, {
         signal: controller.signal,
         onToken: (text) => updateAnswer(answerId, (msg) => ({ content: msg.content + text })),
-        onSources: (sources) => updateAnswer(answerId, () => ({ sources })),
+        // The validated result is the source of truth: it replaces the streamed preview.
+        onResult: ({ answer, sources, confidence }) =>
+          updateAnswer(answerId, () => ({ content: answer, sources, confidence })),
       });
       updateAnswer(answerId, () => ({ status: "done" }));
     } catch (err) {
@@ -185,8 +195,14 @@ function MessageBubble({ message }: { message: Message }) {
       {message.status === "stopped" && message.content && (
         <p className="mt-1 text-xs text-zinc-500">Stopped.</p>
       )}
-      {/* Citations appear once the stream has finished. */}
-      <SourceChips sources={message.sources} />
+      {/* Confidence and citations appear once the validated result has arrived.
+          A declined answer ("I don't know…") has no sources, so it shows neither. */}
+      {message.sources.length > 0 && (
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          {message.confidence && <ConfidenceBadge level={message.confidence} />}
+          <SourceChips sources={message.sources} />
+        </div>
+      )}
     </div>
   );
 }
