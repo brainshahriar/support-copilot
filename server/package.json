@@ -7,7 +7,8 @@
     "start": "node src/index.js",
     "ingest": "node scripts/ingest.js",
     "inspect": "node scripts/inspect.js",
-    "search": "node scripts/search.js"
+    "search": "node scripts/search.js",
+    "ask": "node scripts/ask.js"
   },
   "keywords": [],
   "author": "",

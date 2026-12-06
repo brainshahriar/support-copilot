@@ -26,7 +26,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // Gemini's free tier allows 100 embedding requests per minute, and every chunk
 // counts as one request. On a 429, wait as long as Gemini asks ("retry in 26s")
 // and try the same batch again.
-async function withRateLimitRetry(fn) {
+export async function withRateLimitRetry(fn) {
   for (let attempt = 0; ; attempt++) {
     try {
       return await fn();
