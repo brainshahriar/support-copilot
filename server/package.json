@@ -6,7 +6,8 @@
     "dev": "node --watch src/index.js",
     "start": "node src/index.js",
     "ingest": "node scripts/ingest.js",
-    "inspect": "node scripts/inspect.js"
+    "inspect": "node scripts/inspect.js",
+    "search": "node scripts/search.js"
   },
   "keywords": [],
   "author": "",
