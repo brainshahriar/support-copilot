@@ -56,26 +56,62 @@ function toSources(docs) {
   return sources;
 }
 
-/**
- * Retrieve the most relevant chunks and ask the chat model to answer from them only.
- * @returns {Promise<{ answer: string, sources: { doc: string, page: number|null }[] }>}
- */
-export async function answerQuestion(question) {
-  // 1 + 2. Retrieve the top chunks (same search as Step 5).
+// Steps shared by both answer styles: retrieve the top chunks (same search as Step 5),
+// then fill the prompt with the system rules, the retrieved context and the question.
+async function prepare(question) {
   const docs = await getVectorStore().similaritySearch(question, TOP_K);
-  if (docs.length === 0) return { answer: NO_ANSWER, sources: [] };
+  if (docs.length === 0) return { docs, messages: null };
 
-  // 3. Fill the prompt: system rules + retrieved context + the user's question.
   const messages = await prompt.formatMessages({
     context: formatContext(docs),
     question,
   });
+  return { docs, messages };
+}
 
-  // 4. Ask the chat model.
+// No sources when the model declined: citing chunks it did not use would be misleading.
+function sourcesFor(answer, docs) {
+  return answer.includes(NO_ANSWER) ? [] : toSources(docs);
+}
+
+/**
+ * Retrieve the most relevant chunks and ask the chat model to answer from them only.
+ * Waits for the complete answer. Used by POST /api/chat and `npm run ask`.
+ * @returns {Promise<{ answer: string, sources: { doc: string, page: number|null }[] }>}
+ */
+export async function answerQuestion(question) {
+  const { docs, messages } = await prepare(question);
+  if (!messages) return { answer: NO_ANSWER, sources: [] };
+
   const response = await withRateLimitRetry(() => getChatModel().invoke(messages));
   const answer = response.text.trim();
+  return { answer, sources: sourcesFor(answer, docs) };
+}
 
-  // 5. No sources when the model declined: citing chunks it did not use would be misleading.
-  const declined = answer.includes(NO_ANSWER);
-  return { answer, sources: declined ? [] : toSources(docs) };
+/**
+ * Same as answerQuestion, but yields the answer piece by piece while the model writes it.
+ * Used by POST /api/chat/stream.
+ *
+ * Yields { type: "token", text } for each piece, then one { type: "sources", sources }.
+ * Pass an AbortSignal to stop generation (e.g. when the browser disconnects):
+ * Gemini stops producing tokens, so you are not billed for text nobody receives.
+ */
+export async function* streamAnswer(question, { signal } = {}) {
+  const { docs, messages } = await prepare(question);
+  if (!messages) {
+    yield { type: "token", text: NO_ANSWER };
+    yield { type: "sources", sources: [] };
+    return;
+  }
+
+  let answer = "";
+  const stream = await getChatModel().stream(messages, { signal });
+  for await (const chunk of stream) {
+    if (!chunk.text) continue;
+    answer += chunk.text;
+    yield { type: "token", text: chunk.text };
+  }
+
+  // Sources come last: whether to cite anything depends on the finished answer.
+  yield { type: "sources", sources: sourcesFor(answer, docs) };
 }

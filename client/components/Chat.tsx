@@ -1,13 +1,15 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { askQuestion, type Source } from "@/lib/api";
+import { streamQuestion, type Source } from "@/lib/api";
 import { SourceChips } from "./SourceChips";
 
 type Message =
   | { id: string; role: "user"; content: string }
-  | { id: string; role: "assistant"; content: string; sources: Source[] }
+  | { id: string; role: "assistant"; content: string; sources: Source[]; status: AnswerStatus }
   | { id: string; role: "error"; content: string };
+
+type AnswerStatus = "streaming" | "done" | "stopped";
 
 // Messages live in React state only (browser memory): a refresh clears the chat.
 // Saving history to a database comes in Step 11.
@@ -15,27 +17,60 @@ export function Chat() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
+  const abortRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
 
-  // Keep the newest message in view.
+  // Keep the newest text in view while it streams in.
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, loading]);
+  }, [messages]);
+
+  // Leaving the page cancels an answer in progress (the server then stops generating).
+  useEffect(() => () => abortRef.current?.abort(), []);
+
+  // Update one assistant message in place.
+  function updateAnswer(id: string, change: (msg: Extract<Message, { role: "assistant" }>) => Partial<Message>) {
+    setMessages((all) =>
+      all.map((msg) => (msg.id === id && msg.role === "assistant" ? ({ ...msg, ...change(msg) } as Message) : msg)),
+    );
+  }
 
   async function send() {
     const question = input.trim();
     if (!question || loading) return;
 
-    setMessages((m) => [...m, { id: crypto.randomUUID(), role: "user", content: question }]);
+    const answerId = crypto.randomUUID();
+    setMessages((m) => [
+      ...m,
+      { id: crypto.randomUUID(), role: "user", content: question },
+      { id: answerId, role: "assistant", content: "", sources: [], status: "streaming" },
+    ]);
     setInput("");
     setLoading(true);
 
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     try {
-      const { answer, sources } = await askQuestion(question);
-      setMessages((m) => [...m, { id: crypto.randomUUID(), role: "assistant", content: answer, sources }]);
+      await streamQuestion(question, {
+        signal: controller.signal,
+        onToken: (text) => updateAnswer(answerId, (msg) => ({ content: msg.content + text })),
+        onSources: (sources) => updateAnswer(answerId, () => ({ sources })),
+      });
+      updateAnswer(answerId, () => ({ status: "done" }));
     } catch (err) {
-      setMessages((m) => [...m, { id: crypto.randomUUID(), role: "error", content: (err as Error).message }]);
+      if (controller.signal.aborted) {
+        updateAnswer(answerId, () => ({ status: "stopped" }));
+      } else {
+        // Drop an empty answer bubble, keep any partial text, then show the error.
+        setMessages((all) => [
+          ...all.filter((msg) => !(msg.id === answerId && msg.content === "")),
+          { id: crypto.randomUUID(), role: "error", content: (err as Error).message },
+        ]);
+        updateAnswer(answerId, () => ({ status: "stopped" }));
+      }
     } finally {
+      abortRef.current = null;
       setLoading(false);
     }
   }
@@ -54,12 +89,6 @@ export function Chat() {
           {messages.map((msg) => (
             <MessageBubble key={msg.id} message={msg} />
           ))}
-
-          {loading && (
-            <div className="self-start rounded-2xl bg-zinc-100 px-4 py-2.5 text-sm text-zinc-500 dark:bg-zinc-900">
-              Thinking…
-            </div>
-          )}
           <div ref={bottomRef} />
         </div>
       </div>
@@ -92,13 +121,23 @@ export function Chat() {
             }}
             className="max-h-40 min-h-10 flex-1 resize-none rounded-md border border-zinc-300 bg-transparent px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-zinc-400 dark:border-zinc-700"
           />
-          <button
-            type="submit"
-            disabled={loading || !input.trim()}
-            className="h-10 rounded-md bg-zinc-900 px-4 text-sm font-medium text-white hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-40 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
-          >
-            Send
-          </button>
+          {loading ? (
+            <button
+              type="button"
+              onClick={() => abortRef.current?.abort()}
+              className="h-10 rounded-md border border-zinc-300 px-4 text-sm font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+            >
+              Stop
+            </button>
+          ) : (
+            <button
+              type="submit"
+              disabled={!input.trim()}
+              className="h-10 rounded-md bg-zinc-900 px-4 text-sm font-medium text-white hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-40 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
+            >
+              Send
+            </button>
+          )}
         </div>
       </form>
     </div>
@@ -125,11 +164,28 @@ function MessageBubble({ message }: { message: Message }) {
     );
   }
 
+  const waitingForFirstToken = message.status === "streaming" && message.content === "";
+
   return (
     <div className="max-w-[85%] self-start">
       <div className="whitespace-pre-wrap rounded-2xl bg-zinc-100 px-4 py-2.5 text-sm dark:bg-zinc-900">
-        {message.content}
+        {waitingForFirstToken ? (
+          <span className="text-zinc-500">Thinking…</span>
+        ) : (
+          <>
+            {message.content}
+            {message.status === "streaming" && (
+              <span aria-hidden className="ml-0.5 inline-block animate-pulse">
+                ▍
+              </span>
+            )}
+          </>
+        )}
       </div>
+      {message.status === "stopped" && message.content && (
+        <p className="mt-1 text-xs text-zinc-500">Stopped.</p>
+      )}
+      {/* Citations appear once the stream has finished. */}
       <SourceChips sources={message.sources} />
     </div>
   );

@@ -36,6 +36,69 @@ export function askQuestion(question: string): Promise<ChatResponse> {
   });
 }
 
+type StreamHandlers = {
+  onToken: (text: string) => void;
+  onSources: (sources: Source[]) => void;
+  signal?: AbortSignal;
+};
+
+/**
+ * POST /api/chat/stream and read the Server-Sent Events as they arrive.
+ * EventSource only supports GET, so this reads the response body stream with fetch instead.
+ * Resolves when the server sends "done"; rejects on an "error" event or a failed request.
+ * Aborting `signal` closes the connection, and the server then stops generating.
+ */
+export async function streamQuestion(question: string, { onToken, onSources, signal }: StreamHandlers) {
+  let res: Response;
+  try {
+    res = await fetch(apiUrl("/api/chat/stream"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question }),
+      signal,
+    });
+  } catch (err) {
+    if ((err as Error).name === "AbortError") throw err;
+    throw new Error("Cannot reach the server. Is it running on " + process.env.NEXT_PUBLIC_API_URL + "?");
+  }
+
+  // Errors before streaming starts (e.g. validation) are normal JSON responses.
+  if (!res.ok || !res.body) {
+    const body = await res.json().catch(() => null);
+    throw new Error(body?.error ?? `Request failed (HTTP ${res.status}).`);
+  }
+
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += value;
+
+      // SSE messages end with a blank line. Keep any incomplete message in the buffer.
+      const messages = buffer.split("\n\n");
+      buffer = messages.pop() ?? "";
+
+      for (const message of messages) {
+        const event = message.match(/^event: (.*)$/m)?.[1];
+        const data = message.match(/^data: (.*)$/m)?.[1];
+        if (!event || data === undefined) continue;
+        const payload = JSON.parse(data);
+
+        if (event === "token") onToken(payload.text);
+        else if (event === "sources") onSources(payload.sources);
+        else if (event === "error") throw new Error(payload.error);
+        else if (event === "done") return;
+      }
+    }
+    throw new Error("The connection closed before the answer was complete.");
+  } finally {
+    reader.cancel().catch(() => {}); // release the connection however we leave the loop
+  }
+}
+
 export function uploadDocument(file: File): Promise<IngestResponse> {
   const form = new FormData();
   form.append("file", file); // field name must match upload.single("file") on the server
