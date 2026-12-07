@@ -1,0 +1,22 @@
+Brightbox Cloud Storage: Frequently Asked Questions
+
+Q: How do I reset my password?
+A: Go to the login page, click "Forgot password" and follow the link in the email. The link expires after 24 hours.
+
+Q: What is the maximum file size I can upload?
+A: Paid plans accept files up to 5 GB each. The Free plan accepts files up to 100 MB each.
+
+Q: Does Brightbox encrypt my files?
+A: Yes. Files are encrypted with AES-256 at rest and TLS 1.3 in transit.
+
+Q: Where are the Brightbox data centers?
+A: Brightbox operates data centers in Frankfurt, Singapore and Virginia.
+
+Q: How long are deleted files kept?
+A: Deleted files stay in the trash for 30 days before they are permanently deleted.
+
+Q: Can I share a folder with someone who does not have an account?
+A: Yes. Create a share link. Links can be protected with a password and set to expire on a date you choose.
+
+Q: What uptime does Brightbox commit to?
+A: Brightbox commits to 99.9% monthly uptime on all paid plans.

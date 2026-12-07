@@ -163,15 +163,25 @@ function invalidAnswerError() {
  * If the JSON fails validation, ask once more; if that fails too, throw.
  * @returns {Promise<{ answer: string, sources: { doc: string, page: number|null }[], confidence: "high"|"medium"|"low" }>}
  */
-export async function answerQuestion(question, { history = [], summary = null, conversationId } = {}) {
+export async function answerQuestion(question, options = {}) {
+  return (await answerWithDocs(question, options)).result;
+}
+
+/**
+ * Same as answerQuestion, but also returns the chunks that were retrieved for the question.
+ * The evaluation (npm run eval) uses it to measure retrieval and to judge the answer
+ * against exactly the text the model was given.
+ * @returns {Promise<{ result: object, docs: import("@langchain/core/documents").Document[] }>}
+ */
+export async function answerWithDocs(question, { history = [], summary = null, conversationId } = {}) {
   const { docs, messages } = await prepare(question, { history, summary, conversationId });
-  if (!messages) return NOT_FOUND;
+  if (!messages) return { result: NOT_FOUND, docs };
 
   for (let attempt = 1; attempt <= 2; attempt++) {
     const response = await withRetry(() => getChatModel().invoke(messages), { label: "gemini-answer" });
     logUsage(response.usage_metadata, "answer");
     const result = validate(response.text, docs);
-    if (result) return result;
+    if (result) return { result, docs };
     logger.warn({ attempt }, "Model answer failed validation");
   }
   throw invalidAnswerError();

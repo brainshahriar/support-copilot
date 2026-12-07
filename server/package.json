@@ -10,7 +10,8 @@
     "search": "node scripts/search.js",
     "ask": "node scripts/ask.js",
     "logs": "tail -n 50 -F logs/current.log | pino-pretty -c -S -t SYS:HH:MM:ss -i pid,hostname,service,req,res",
-    "logs:errors": "tail -n 500 -F logs/current.log | pino-pretty -c -t SYS:HH:MM:ss -L warn -i pid,hostname,service"
+    "logs:errors": "tail -n 500 -F logs/current.log | pino-pretty -c -t SYS:HH:MM:ss -L warn -i pid,hostname,service",
+    "eval": "node eval/run.js"
   },
   "keywords": [],
   "author": "",

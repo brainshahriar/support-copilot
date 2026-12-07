@@ -1,0 +1,19 @@
+Brightbox Contractor Guidelines
+
+Who is a contractor? A contractor is an independent professional engaged by Brightbox for a fixed project and a fixed period. Contractors are not employees and are not covered by the Employee Handbook.
+
+Working arrangements. Contractors set their own working hours, provided deadlines in the statement of work are met. Contractors are expected to attend the weekly project sync meeting, which takes place on Tuesdays. Contractors may work from any location unless the statement of work says otherwise, but they must be reachable during the project sync window.
+
+Leave and absence. Contractors are not entitled to paid annual leave, paid sick leave or public holiday pay. A contractor who needs time off should agree the dates with the project owner at least two weeks in advance so that deliverables can be rescheduled.
+
+Invoices and payment. Contractors send one invoice per calendar month through the Vendor Portal. Brightbox pays approved invoices within 45 days of receipt. Invoices that are missing a purchase order number are returned unpaid. Late invoices are processed in the next monthly payment run.
+
+Expenses. Expenses are only reimbursed when they are listed in the statement of work and approved in advance. Meals, local transport and equipment are not reimbursed unless the statement of work explicitly says so. Receipts must be attached to the invoice.
+
+Equipment and access. Contractors provide their own laptop. Brightbox grants access to the systems listed in the statement of work through a temporary account that is removed on the last day of the engagement. Contractors must follow the Brightbox acceptable use rules while connected to company systems.
+
+Confidentiality. Every contractor signs a non-disclosure agreement before starting. The obligation to keep Brightbox information confidential continues for three years after the engagement ends. Work produced during the engagement belongs to Brightbox.
+
+Ending an engagement. Either party may end an engagement with 14 days written notice. Brightbox pays for all approved work completed up to the end date. On the last day the contractor returns any company materials and confirms the deletion of company data from personal devices.
+
+Questions about these guidelines can be sent to the vendor management team at vendors@brightbox.example.
