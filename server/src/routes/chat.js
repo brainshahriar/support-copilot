@@ -1,7 +1,9 @@
 import { Router } from "express";
 import { z } from "zod";
 import { answerQuestion, streamAnswer } from "../rag/chain.js";
-import { toClientError } from "../middleware/errorHandler.js";
+import { httpError, toClientError } from "../middleware/errorHandler.js";
+import { createConversation, getConversationContext, saveTurn } from "../conversations/store.js";
+import { summarizeIfNeeded } from "../conversations/summarize.js";
 
 // Validate the request body before spending any tokens on it.
 const chatSchema = z.object({
@@ -10,25 +12,62 @@ const chatSchema = z.object({
     .trim()
     .min(1, "question cannot be empty")
     .max(2000, "question is too long (max 2000 characters)"),
+  // Omit to start a new conversation; send the id you got back to continue it.
+  conversationId: z.uuid({ error: "conversationId must be a UUID" }).optional(),
 });
+
+// Continue an existing conversation, or start a new one.
+async function openConversation(conversationId) {
+  if (!conversationId) return createConversation();
+  const conversation = await getConversationContext(conversationId);
+  if (!conversation) throw httpError(404, "Conversation not found. Start a new chat.");
+  return conversation;
+}
+
+// After a turn is saved: summarise older messages if the chat has grown long.
+// Runs in the background so the user never waits for it.
+function summarizeInBackground(conversation, question, result) {
+  const updated = {
+    ...conversation,
+    messages: [
+      ...conversation.messages,
+      { role: "user", content: question },
+      { role: "assistant", content: result.answer },
+    ],
+  };
+  summarizeIfNeeded(updated)
+    .then((done) => done && console.log(`[summary] conversation ${conversation.id} summarised`))
+    .catch((err) => console.error(`[summary] failed for ${conversation.id}:`, err.message));
+}
 
 export const chatRouter = Router();
 
-// POST /api/chat   body: { "question": "..." }   →   { answer, sources }
+// POST /api/chat   body: { question, conversationId? }   →   { conversationId, answer, sources, confidence }
 chatRouter.post("/", async (req, res) => {
-  const { question } = chatSchema.parse(req.body ?? {});
-  const result = await answerQuestion(question);
-  res.json(result);
+  const { question, conversationId } = chatSchema.parse(req.body ?? {});
+  const conversation = await openConversation(conversationId);
+
+  const result = await answerQuestion(question, {
+    history: conversation.messages,
+    summary: conversation.summary,
+  });
+  await saveTurn(conversation, question, result);
+  summarizeInBackground(conversation, question, result);
+
+  res.json({ conversationId: conversation.id, ...result });
 });
 
-// POST /api/chat/stream   body: { "question": "..." }   →   Server-Sent Events:
-//   event: token     data: {"text":"..."}          (many: a live preview of the answer)
-//   event: result    data: {"answer","sources","confidence"}  (once: the validated final answer)
-//   event: done      data: {}                      (once, the stream is complete)
-//   event: error     data: {"error":"..."}         (instead of the rest, if something fails)
+// POST /api/chat/stream   body: { question, conversationId? }   →   Server-Sent Events:
+//   event: conversation  data: {"conversationId":"..."}    (first: which conversation this belongs to)
+//   event: token         data: {"text":"..."}              (many: a live preview of the answer)
+//   event: result        data: {"answer","sources","confidence"}  (once: the validated final answer)
+//   event: done          data: {}                          (once, the stream is complete)
+//   event: error         data: {"error":"..."}             (instead of the rest, if something fails)
 chatRouter.post("/stream", async (req, res) => {
-  // Validate first: a bad request still gets a normal JSON 400, before any streaming starts.
-  const { question } = chatSchema.parse(req.body ?? {});
+  // Validate and load the conversation first: a bad request or an unknown
+  // conversation still gets a normal JSON 400/404, before any streaming starts.
+  const { question, conversationId } = chatSchema.parse(req.body ?? {});
+  const conversation = await openConversation(conversationId);
 
   // If the browser disconnects (tab closed, Stop pressed), abort the Gemini call
   // so it stops generating tokens nobody will receive.
@@ -52,11 +91,22 @@ chatRouter.post("/stream", async (req, res) => {
   const send = (event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 
   try {
-    for await (const part of streamAnswer(question, { signal: controller.signal })) {
+    send("conversation", { conversationId: conversation.id });
+
+    const stream = streamAnswer(question, {
+      signal: controller.signal,
+      history: conversation.messages,
+      summary: conversation.summary,
+    });
+    for await (const part of stream) {
       if (part.type === "token") {
         send("token", { text: part.text });
       } else {
         const { answer, sources, confidence } = part;
+        // Save before confirming, so "done" means "answered and remembered".
+        // A stopped answer is not saved: the next question won't build on half an answer.
+        await saveTurn(conversation, question, { answer, sources, confidence });
+        summarizeInBackground(conversation, question, { answer });
         send("result", { answer, sources, confidence });
       }
     }

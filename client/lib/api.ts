@@ -6,6 +6,27 @@ export type Confidence = "high" | "medium" | "low";
 export type ChatResponse = { answer: string; sources: Source[]; confidence: Confidence };
 export type IngestResponse = { filename: string; pages: number; chunks: number };
 
+// A saved message, as returned by GET /api/conversations/:id.
+export type StoredMessage = {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  sources: Source[];
+  confidence: Confidence | null;
+  createdAt: string;
+};
+export type Conversation = { id: string; createdAt: string; messages: StoredMessage[] };
+
+/** Load a saved conversation. Resolves to null if it no longer exists. */
+export async function getConversation(id: string): Promise<Conversation | null> {
+  try {
+    return await request<Conversation>(`/api/conversations/${encodeURIComponent(id)}`, { method: "GET" });
+  } catch (err) {
+    if ((err as Error).message.startsWith("Conversation not found")) return null;
+    throw err;
+  }
+}
+
 function apiUrl(path: string): string {
   const base = process.env.NEXT_PUBLIC_API_URL;
   if (!base) {
@@ -39,6 +60,8 @@ export function askQuestion(question: string): Promise<ChatResponse> {
 }
 
 type StreamHandlers = {
+  conversationId?: string | null; // omit to start a new conversation
+  onConversation?: (conversationId: string) => void; // which conversation this answer belongs to
   onToken: (text: string) => void; // live preview of the answer text
   onResult: (result: ChatResponse) => void; // the validated final answer, sources and confidence
   signal?: AbortSignal;
@@ -50,13 +73,16 @@ type StreamHandlers = {
  * Resolves when the server sends "done"; rejects on an "error" event or a failed request.
  * Aborting `signal` closes the connection, and the server then stops generating.
  */
-export async function streamQuestion(question: string, { onToken, onResult, signal }: StreamHandlers) {
+export async function streamQuestion(
+  question: string,
+  { conversationId, onConversation, onToken, onResult, signal }: StreamHandlers,
+) {
   let res: Response;
   try {
     res = await fetch(apiUrl("/api/chat/stream"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question }),
+      body: JSON.stringify({ question, ...(conversationId && { conversationId }) }),
       signal,
     });
   } catch (err) {
@@ -89,7 +115,8 @@ export async function streamQuestion(question: string, { onToken, onResult, sign
         if (!event || data === undefined) continue;
         const payload = JSON.parse(data);
 
-        if (event === "token") onToken(payload.text);
+        if (event === "conversation") onConversation?.(payload.conversationId);
+        else if (event === "token") onToken(payload.text);
         else if (event === "result") onResult(payload);
         else if (event === "error") throw new Error(payload.error);
         else if (event === "done") return;

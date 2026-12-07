@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { streamQuestion, type Confidence, type Source } from "@/lib/api";
+import { getConversation, streamQuestion, type Confidence, type Source, type StoredMessage } from "@/lib/api";
 import { ConfidenceBadge } from "./ConfidenceBadge";
 import { SourceChips } from "./SourceChips";
 
@@ -19,14 +19,73 @@ type Message =
 
 type AnswerStatus = "streaming" | "done" | "stopped";
 
-// Messages live in React state only (browser memory): a refresh clears the chat.
-// Saving history to a database comes in Step 11.
+// The current conversation's id is kept in localStorage, so a refresh continues the same chat.
+// The messages themselves live in Postgres (the server); the browser only remembers which chat.
+const STORAGE_KEY = "support-copilot:conversationId";
+
+function fromStored(msg: StoredMessage): Message {
+  return msg.role === "user"
+    ? { id: msg.id, role: "user", content: msg.content }
+    : {
+        id: msg.id,
+        role: "assistant",
+        content: msg.content,
+        sources: msg.sources,
+        confidence: msg.confidence ?? undefined,
+        status: "done",
+      };
+}
+
 export function Chat() {
   const [messages, setMessages] = useState<Message[]>([]);
+  const [conversationId, setConversationId] = useState<string | null>(null);
+  const [restoring, setRestoring] = useState(true);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+
+  // On first load, restore the previous conversation (if any) from the server.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const savedId = localStorage.getItem(STORAGE_KEY);
+      try {
+        const saved = savedId ? await getConversation(savedId) : null;
+        if (cancelled) return;
+        if (saved) {
+          setConversationId(saved.id);
+          setMessages(saved.messages.map(fromStored));
+        } else if (savedId) {
+          localStorage.removeItem(STORAGE_KEY); // it no longer exists on the server
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setMessages([
+            { id: crypto.randomUUID(), role: "error", content: `Couldn't load your previous chat: ${(err as Error).message}` },
+          ]);
+        }
+      } finally {
+        if (!cancelled) setRestoring(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  function rememberConversation(id: string) {
+    setConversationId(id);
+    localStorage.setItem(STORAGE_KEY, id);
+  }
+
+  // Start over: the next question creates a new conversation on the server.
+  function newChat() {
+    abortRef.current?.abort();
+    setMessages([]);
+    setConversationId(null);
+    localStorage.removeItem(STORAGE_KEY);
+  }
 
   // Keep the newest text in view while it streams in.
   useEffect(() => {
@@ -62,6 +121,8 @@ export function Chat() {
     try {
       await streamQuestion(question, {
         signal: controller.signal,
+        conversationId,
+        onConversation: rememberConversation,
         onToken: (text) => updateAnswer(answerId, (msg) => ({ content: msg.content + text })),
         // The validated result is the source of truth: it replaces the streamed preview.
         onResult: ({ answer, sources, confidence }) =>
@@ -90,9 +151,23 @@ export function Chat() {
       {/* Message list */}
       <div className="flex-1 overflow-y-auto px-4 py-6" aria-live="polite" aria-busy={loading}>
         <div className="mx-auto flex max-w-3xl flex-col gap-4">
+          {messages.length > 0 && (
+            <div className="-mt-2 flex justify-end">
+              <button
+                type="button"
+                onClick={newChat}
+                className="rounded-md px-2 py-1 text-xs text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+              >
+                + New chat
+              </button>
+            </div>
+          )}
+
           {messages.length === 0 && (
             <p className="mt-16 text-center text-sm text-zinc-500">
-              Upload a PDF, then ask a question about it. Answers come only from your documents.
+              {restoring
+                ? "Loading your previous chat…"
+                : "Upload a PDF, then ask a question about it. Follow-up questions remember the conversation."}
             </p>
           )}
 

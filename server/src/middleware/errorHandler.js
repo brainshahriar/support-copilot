@@ -73,6 +73,11 @@ export function toClientError(err) {
     };
   }
 
+  // Checked before Chroma: both show up as "connection refused".
+  if (err.service === "postgres") {
+    return { status: 503, body: { error: "The chat history database is unavailable. Is Postgres running?" } };
+  }
+
   if (isChromaDown(err)) {
     return { status: 503, body: { error: "The document database is unavailable. Is Chroma running?" } };
   }

@@ -1,5 +1,6 @@
 import { ChatGoogleGenerativeAI } from "@langchain/google-genai";
-import { ChatPromptTemplate } from "@langchain/core/prompts";
+import { ChatPromptTemplate, MessagesPlaceholder } from "@langchain/core/prompts";
+import { AIMessage, HumanMessage } from "@langchain/core/messages";
 import { parsePartialJson } from "@langchain/core/output_parsers";
 import { getVectorStore, withRateLimitRetry } from "./vectorStore.js";
 import { answerSchema, geminiAnswerSchema, NO_ANSWER } from "./answerSchema.js";
@@ -21,20 +22,59 @@ Rules:
 - Never invent, guess or assume information.
 - Answer concisely.
 - In sources, list only the passages you actually used, copying the document name and page exactly from the passage labels.
-
+- The conversation history is only for understanding what the user refers to ("it", "that date", "the same person"). Facts must still come from the context below.
+{summary}
 Context:
 {context}`,
   ],
+  new MessagesPlaceholder("history"),
   ["human", "{question}"],
 ]);
 
-// The chat model, constrained to return JSON matching answerSchema.
-function getChatModel() {
+function getBaseModel() {
   return new ChatGoogleGenerativeAI({
     apiKey: process.env.GOOGLE_API_KEY,
     model: process.env.GEMINI_CHAT_MODEL,
     temperature: 0, // same question → same answer; no creative variation
-  }).withConfig({ responseSchema: geminiAnswerSchema });
+  });
+}
+
+// The chat model, constrained to return JSON matching answerSchema.
+function getChatModel() {
+  return getBaseModel().withConfig({ responseSchema: geminiAnswerSchema });
+}
+
+const toLangChainMessage = ({ role, content }) =>
+  role === "user" ? new HumanMessage(content) : new AIMessage(content);
+
+/**
+ * Turn a follow-up into a question that makes sense on its own, for the vector search only.
+ * "and the place?" means nothing to Chroma; "What is the place of birth?" does.
+ * The answer step still sees the original question plus the history.
+ */
+export async function rewriteForSearch(question, { history = [], summary = null } = {}) {
+  if (history.length === 0) return question; // first question: nothing to resolve
+
+  const recent = history
+    .slice(-6)
+    .map((m) => `${m.role === "user" ? "User" : "Assistant"}: ${m.content}`)
+    .join("\n");
+
+  const response = await withRateLimitRetry(() =>
+    getBaseModel().invoke([
+      [
+        "system",
+        `Rewrite the user's latest question so it can be understood without the conversation, for use as a search query.
+Replace words like "it", "that", "the same", "and the ...?" with what they refer to.
+Do not answer it. If it is already self-contained, return it unchanged. Return only the question.`,
+      ],
+      [
+        "human",
+        `${summary ? `Earlier conversation (summary): ${summary}\n\n` : ""}Conversation:\n${recent}\n\nLatest question: ${question}`,
+      ],
+    ]),
+  );
+  return response.text.trim() || question;
 }
 
 // Label each chunk with where it came from, so the model can cite it.
@@ -47,17 +87,22 @@ function formatContext(docs) {
     .join("\n\n---\n\n");
 }
 
-// Steps shared by both answer styles: retrieve the top chunks (same search as Step 5),
-// then fill the prompt with the system rules, the retrieved context and the question.
-async function prepare(question) {
-  const docs = await getVectorStore().similaritySearch(question, TOP_K);
-  if (docs.length === 0) return { docs, messages: null };
+// Steps shared by both answer styles:
+//   1. make the question searchable on its own (only matters for follow-ups),
+//   2. retrieve the top chunks (same search as Step 5),
+//   3. fill the prompt: rules + summary + retrieved context + recent messages + the question.
+async function prepare(question, { history = [], summary = null } = {}) {
+  const searchQuery = await rewriteForSearch(question, { history, summary });
+  const docs = await getVectorStore().similaritySearch(searchQuery, TOP_K);
+  if (docs.length === 0) return { docs, messages: null, searchQuery };
 
   const messages = await prompt.formatMessages({
+    summary: summary ? `\nSummary of the earlier conversation:\n${summary}\n` : "",
     context: formatContext(docs),
+    history: history.map(toLangChainMessage),
     question,
   });
-  return { docs, messages };
+  return { docs, messages, searchQuery };
 }
 
 const NOT_FOUND = { answer: NO_ANSWER, sources: [], confidence: "low" };
@@ -102,8 +147,8 @@ function invalidAnswerError() {
  * If the JSON fails validation, ask once more; if that fails too, throw.
  * @returns {Promise<{ answer: string, sources: { doc: string, page: number|null }[], confidence: "high"|"medium"|"low" }>}
  */
-export async function answerQuestion(question) {
-  const { docs, messages } = await prepare(question);
+export async function answerQuestion(question, { history = [], summary = null } = {}) {
+  const { docs, messages } = await prepare(question, { history, summary });
   if (!messages) return NOT_FOUND;
 
   for (let attempt = 1; attempt <= 2; attempt++) {
@@ -126,9 +171,10 @@ export async function answerQuestion(question) {
  * Yields { type: "token", text } many times (a live preview), then one
  * { type: "result", answer, sources, confidence }: the validated, final answer.
  * Pass an AbortSignal to stop generation (e.g. when the browser disconnects).
+ * history/summary come from the conversation (Step 11); omit them for a one-off question.
  */
-export async function* streamAnswer(question, { signal } = {}) {
-  const { docs, messages } = await prepare(question);
+export async function* streamAnswer(question, { signal, history = [], summary = null } = {}) {
+  const { docs, messages } = await prepare(question, { history, summary });
   if (!messages) {
     yield { type: "token", text: NO_ANSWER };
     yield { type: "result", ...NOT_FOUND };

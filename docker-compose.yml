@@ -7,5 +7,33 @@ services:
       - chroma_data:/data
     restart: unless-stopped
 
+  # Full, permanent chat history.
+  postgres:
+    image: postgres:18.7-alpine
+    environment:
+      POSTGRES_USER: copilot
+      POSTGRES_PASSWORD: copilot # local development only
+      POSTGRES_DB: support_copilot
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql # Postgres 18+ keeps its data under this folder
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U copilot -d support_copilot"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Fast cache for recent messages (and rate-limit counters in Step 12).
+  # Everything in it can be rebuilt from Postgres, so it is not saved to disk.
+  redis:
+    image: redis:8.12.1-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru"]
+    ports:
+      - "6379:6379"
+    restart: unless-stopped
+
 volumes:
   chroma_data:
+  postgres_data:
