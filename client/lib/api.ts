@@ -20,7 +20,7 @@ export function listConversations(): Promise<ConversationSummary[]> {
   return request<ConversationSummary[]>("/api/conversations", { method: "GET" });
 }
 
-/** Deletes the chat and everything in it: messages, uploaded PDFs and their chunks. */
+/** Deletes the chat and everything in it: messages, uploaded files and their chunks. */
 export async function deleteConversation(id: string): Promise<void> {
   await request<null>(`/api/conversations/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
@@ -152,7 +152,7 @@ export async function streamQuestion(
   }
 }
 
-/** Upload a PDF into a chat. Without a conversationId the server starts a new chat for it. */
+/** Upload a document (PDF, .docx, .txt, .md or .csv) into a chat. Without a conversationId the server starts a new chat for it. */
 export function uploadDocument(file: File, conversationId?: string | null): Promise<IngestResponse> {
   const form = new FormData();
   if (conversationId) form.append("conversationId", conversationId);

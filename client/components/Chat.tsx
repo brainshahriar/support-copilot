@@ -36,7 +36,7 @@ export function fromStored(msg: StoredMessage): Message {
 type ChatProps = {
   conversationId: string | null; // null = a new chat, not created on the server yet
   initialMessages: Message[];
-  documents: DocumentInfo[]; // PDFs uploaded into this chat
+  documents: DocumentInfo[]; // files uploaded into this chat
   onConversationCreated: (id: string) => void; // the first question created the chat
   onTurnComplete: () => void; // an answer was saved (refresh the sidebar)
 };
@@ -122,10 +122,10 @@ export function Chat({ conversationId, initialMessages, documents, onConversatio
             {documents.map((d) => (
               <li
                 key={d.filename}
-                title={`${d.filename}: ${d.pages} pages, ${d.chunks} chunks`}
+                title={`${d.filename}: ${d.chunks} chunks`}
                 className="max-w-64 truncate rounded-md bg-zinc-100 px-2 py-0.5 text-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
               >
-                📄 {d.filename}
+                {d.filename.toLowerCase().endsWith(".csv") ? "📊" : "📄"} {d.filename}
               </li>
             ))}
           </ul>
@@ -138,7 +138,7 @@ export function Chat({ conversationId, initialMessages, documents, onConversatio
           {messages.length === 0 && (
             <p className="mt-16 text-center text-sm text-zinc-500">
               {documents.length === 0
-                ? "Upload a PDF to this chat, then ask about it. Each chat only searches its own documents."
+                ? "Upload a file (PDF, Word, text, Markdown or CSV) to this chat, then ask about it. Each chat only searches its own documents."
                 : "Ask a question about the documents above. Follow-up questions remember the conversation."}
             </p>
           )}

@@ -5,10 +5,11 @@ import { Router } from "express";
 import multer from "multer";
 import { z } from "zod";
 import { ingestFile } from "../rag/ingest.js";
+import { SUPPORTED_EXTENSIONS, extensionOf, isSupported } from "../rag/loaders.js";
 import { httpError } from "../middleware/errorHandler.js";
 import { conversationExists, createConversation, recordDocument } from "../conversations/store.js";
 
-// Uploaded files are kept per conversation: documents/<conversationId>/<filename>.pdf
+// Uploaded files are kept per conversation: documents/<conversationId>/<filename>
 export const DOCUMENTS_DIR = path.resolve(import.meta.dirname, "../../documents");
 const UPLOAD_TMP_DIR = path.join(DOCUMENTS_DIR, ".uploads");
 const MAX_FILE_SIZE_MB = 10;
@@ -20,12 +21,13 @@ await fs.mkdir(UPLOAD_TMP_DIR, { recursive: true });
 function safeFilename(originalName) {
   // multer reports names as latin1; convert so non-English names survive.
   const name = path.basename(Buffer.from(originalName, "latin1").toString("utf8"));
-  const cleaned = name
-    .replace(/\.pdf$/i, "")
+  const ext = extensionOf(name);
+  const cleaned = path
+    .basename(name, path.extname(name))
     .replace(/[^\p{L}\p{N}._-]+/gu, "-") // letters, numbers, . _ - only
     .replace(/^[-.]+|[-.]+$/g, "")
     .slice(0, 100);
-  return `${cleaned || "document"}.pdf`;
+  return `${cleaned || "document"}${ext}`;
 }
 
 // The file arrives before we know which conversation it belongs to (multer saves it while
@@ -33,12 +35,13 @@ function safeFilename(originalName) {
 const upload = multer({
   storage: multer.diskStorage({
     destination: UPLOAD_TMP_DIR,
-    filename: (req, file, cb) => cb(null, `${crypto.randomUUID()}.pdf`),
+    filename: (req, file, cb) => cb(null, `${crypto.randomUUID()}${extensionOf(file.originalname)}`),
   }),
   limits: { fileSize: MAX_FILE_SIZE_MB * 1024 * 1024, files: 1 },
   fileFilter: (req, file, cb) => {
-    const isPdf = file.mimetype === "application/pdf" || /\.pdf$/i.test(file.originalname);
-    cb(isPdf ? null : httpError(415, "Only PDF files are allowed."), isPdf);
+    // Judged by extension: browsers report inconsistent MIME types for .md and .csv.
+    const ok = isSupported(file.originalname);
+    cb(ok ? null : httpError(415, `Unsupported file type. Allowed: ${SUPPORTED_EXTENSIONS.join(", ")}.`), ok);
   },
 });
 
@@ -49,12 +52,12 @@ const uploadSchema = z.object({
 
 export const ingestRouter = Router();
 
-// POST /api/ingest   multipart/form-data: file (PDF), conversationId (optional)
+// POST /api/ingest   multipart/form-data: file (PDF, DOCX, TXT, MD or CSV), conversationId (optional)
 //   →   { conversationId, filename, pages, chunks }
 // The document is only searchable inside that conversation.
 // Uploading a file with the same name to the same conversation replaces it.
 ingestRouter.post("/", upload.single("file"), async (req, res) => {
-  if (!req.file) throw httpError(400, 'No file uploaded. Send a PDF in a form field named "file".');
+  if (!req.file) throw httpError(400, 'No file uploaded. Send a file in a form field named "file".');
   const tmpPath = req.file.path;
 
   try {
@@ -63,7 +66,7 @@ ingestRouter.post("/", upload.single("file"), async (req, res) => {
     if (id && !(await conversationExists(id))) throw httpError(404, "Conversation not found. Start a new chat.");
     if (!id) id = (await createConversation()).id;
 
-    // Move the file to its final place: documents/<conversationId>/<filename>.pdf
+    // Move the file to its final place: documents/<conversationId>/<filename>
     const dir = path.join(DOCUMENTS_DIR, id);
     await fs.mkdir(dir, { recursive: true });
     const finalPath = path.join(dir, safeFilename(req.file.originalname));

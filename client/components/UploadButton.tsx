@@ -3,6 +3,9 @@
 import { useRef, useState } from "react";
 import { uploadDocument, type IngestResponse } from "@/lib/api";
 
+// Keep in sync with SUPPORTED_TYPES in server/src/rag/loaders.js.
+const ACCEPTED_FILE_TYPES = ".pdf,.docx,.txt,.md,.csv";
+
 type Status =
   | { kind: "idle" }
   | { kind: "uploading"; filename: string }
@@ -14,7 +17,7 @@ type UploadButtonProps = {
   onUploaded: (result: IngestResponse) => void;
 };
 
-// File picker that sends a PDF to POST /api/ingest (into the open chat) and reports the result.
+// File picker that sends a document to POST /api/ingest (into the open chat) and reports the result.
 export function UploadButton({ conversationId, onUploaded }: UploadButtonProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [status, setStatus] = useState<Status>({ kind: "idle" });
@@ -26,7 +29,7 @@ export function UploadButton({ conversationId, onUploaded }: UploadButtonProps) 
       onUploaded(result);
       setStatus({
         kind: "done",
-        message: `Added ${result.filename} to this chat: ${result.pages} pages, ${result.chunks} chunks.`,
+        message: `Added ${result.filename} to this chat (${result.chunks} chunks).`,
       });
     } catch (err) {
       setStatus({ kind: "error", message: (err as Error).message });
@@ -47,11 +50,12 @@ export function UploadButton({ conversationId, onUploaded }: UploadButtonProps) 
           uploading ? "pointer-events-none opacity-50" : ""
         }`}
       >
-        {uploading ? "Uploading…" : "Upload PDF"}
+        {uploading ? "Uploading…" : "Upload file"}
         <input
           ref={inputRef}
           type="file"
-          accept="application/pdf,.pdf"
+          accept={ACCEPTED_FILE_TYPES}
+          title="PDF, Word (.docx), text, Markdown or CSV, up to 10 MB"
           className="sr-only"
           disabled={uploading}
           onChange={(e) => {

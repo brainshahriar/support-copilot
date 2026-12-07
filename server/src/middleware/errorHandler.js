@@ -91,8 +91,10 @@ export function errorHandler(err, req, res, next) {
   const { status, body, retryAfter } = toClientError(err);
 
   // Server-side problems: keep the full details in the server log only.
-  if (status >= 500) console.error(`[${req.method} ${req.path}]`, err);
+  if (status >= 500) req.log.error({ err }, "Request failed");
 
   if (retryAfter) res.set("Retry-After", String(retryAfter));
-  res.status(status).json(body);
+  // 5xx: include the request id, so a user report ("it said something went wrong") can be
+  // matched to its log entry: grep <requestId> logs/current.log
+  res.status(status).json(status >= 500 ? { ...body, requestId: req.id } : body);
 }

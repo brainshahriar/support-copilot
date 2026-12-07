@@ -4,6 +4,7 @@ import { AIMessage, HumanMessage } from "@langchain/core/messages";
 import { parsePartialJson } from "@langchain/core/output_parsers";
 import { getVectorStore, withRateLimitRetry } from "./vectorStore.js";
 import { answerSchema, geminiAnswerSchema, NO_ANSWER } from "./answerSchema.js";
+import { logger } from "../logger.js";
 
 export { NO_ANSWER };
 export const TOP_K = 4;
@@ -158,7 +159,7 @@ export async function answerQuestion(question, { history = [], summary = null, c
     const response = await withRateLimitRetry(() => getChatModel().invoke(messages));
     const result = validate(response.text, docs);
     if (result) return result;
-    console.warn(`[chain] answer failed validation (attempt ${attempt} of 2)`);
+    logger.warn({ attempt }, "Model answer failed validation");
   }
   throw invalidAnswerError();
 }
@@ -200,7 +201,7 @@ export async function* streamAnswer(question, { signal, history = [], summary = 
   let result = validate(raw, docs);
   if (!result) {
     // One retry without streaming. The client replaces the preview with the final "result".
-    console.warn("[chain] streamed answer failed validation, retrying once");
+    logger.warn("Streamed answer failed validation, retrying once");
     const response = await withRateLimitRetry(() => getChatModel().invoke(messages, { signal }));
     result = validate(response.text, docs);
   }

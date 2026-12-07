@@ -1,6 +1,7 @@
 import { ChromaClient } from "chromadb";
 import { Chroma } from "@langchain/community/vectorstores/chroma";
 import { GoogleGenerativeAIEmbeddings } from "@langchain/google-genai";
+import { logger } from "../logger.js";
 
 export const COLLECTION_NAME = "support_docs";
 
@@ -34,7 +35,7 @@ export async function withRateLimitRetry(fn) {
       const isRateLimit = err?.status === 429 || /\b429\b/.test(String(err?.message));
       if (!isRateLimit || attempt >= MAX_RATE_LIMIT_RETRIES) throw err;
       const seconds = Number(String(err.message).match(/retry in ([\d.]+)s/i)?.[1] ?? 30);
-      console.warn(`Gemini rate limit reached, waiting ${Math.ceil(seconds)}s before retrying...`);
+      logger.warn({ waitSeconds: Math.ceil(seconds), attempt: attempt + 1 }, "Gemini rate limit reached, waiting before retry");
       await sleep((seconds + 1) * 1000);
     }
   }

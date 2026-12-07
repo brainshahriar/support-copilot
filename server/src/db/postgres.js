@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import pg from "pg";
+import { logger } from "../logger.js";
 
 let pool;
 let schemaReady; // a promise, so the schema is applied once even under concurrent requests
@@ -9,7 +10,7 @@ function getPool() {
     if (!process.env.DATABASE_URL) throw new Error("Missing DATABASE_URL in server/.env");
     pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 10 });
     // An idle client losing its connection must not crash the server.
-    pool.on("error", (err) => console.error("[postgres] idle client error:", err.message));
+    pool.on("error", (err) => logger.error({ err }, "Postgres idle client error"));
   }
   return pool;
 }

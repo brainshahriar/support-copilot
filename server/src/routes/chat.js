@@ -4,6 +4,7 @@ import { answerQuestion, streamAnswer } from "../rag/chain.js";
 import { httpError, toClientError } from "../middleware/errorHandler.js";
 import { createConversation, getConversationContext, saveTurn } from "../conversations/store.js";
 import { summarizeIfNeeded } from "../conversations/summarize.js";
+import { logger } from "../logger.js";
 
 // Validate the request body before spending any tokens on it.
 const chatSchema = z.object({
@@ -36,8 +37,8 @@ function summarizeInBackground(conversation, question, result) {
     ],
   };
   summarizeIfNeeded(updated)
-    .then((done) => done && console.log(`[summary] conversation ${conversation.id} summarised`))
-    .catch((err) => console.error(`[summary] failed for ${conversation.id}:`, err.message));
+    .then((done) => done && logger.info({ conversationId: conversation.id }, "Conversation summarised"))
+    .catch((err) => logger.error({ err, conversationId: conversation.id }, "Summarising conversation failed"));
 }
 
 export const chatRouter = Router();
@@ -76,7 +77,7 @@ chatRouter.post("/stream", async (req, res) => {
   res.on("close", () => {
     if (!res.writableFinished) {
       controller.abort();
-      console.log("[chat/stream] client disconnected, generation aborted");
+      req.log.info("Client disconnected, generation aborted");
     }
   });
 
@@ -117,8 +118,9 @@ chatRouter.post("/stream", async (req, res) => {
     if (controller.signal.aborted) return; // client is gone; nothing to send
     // Headers (status 200) are already sent, so the error travels inside the stream.
     const { status, body } = toClientError(err);
-    if (status >= 500) console.error("[POST /api/chat/stream]", err);
-    send("error", body);
+    // The stream already sent its 200 status, so the error is logged here and sent as an event.
+    if (status >= 500) req.log.error({ err }, "Stream failed");
+    send("error", status >= 500 ? { ...body, requestId: req.id } : body);
   } finally {
     res.end();
   }

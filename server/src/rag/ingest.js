@@ -1,7 +1,7 @@
 import path from "node:path";
-import { PDFLoader } from "@langchain/community/document_loaders/fs/pdf";
 import { RecursiveCharacterTextSplitter } from "@langchain/textsplitters";
 import { Document } from "@langchain/core/documents";
+import { loadFile } from "./loaders.js";
 import { getVectorStore } from "./vectorStore.js";
 
 // A problem with the uploaded file itself (422): safe to show to the user.
@@ -17,7 +17,7 @@ export const DEFAULT_CHUNK_OVERLAP = 200;
 export const CLI_SCOPE = "cli";
 
 /**
- * Load a PDF, split it into chunks, embed them and store them in Chroma.
+ * Load a file (PDF, Word, text, Markdown or CSV), split it into chunks, embed them and store them in Chroma.
  * Every chunk is tagged with the conversation it belongs to, so each chat only searches
  * its own documents. Re-ingesting the same file in the same conversation replaces its
  * previous chunks instead of duplicating them.
@@ -32,13 +32,8 @@ export async function ingestFile(
 ) {
   const filename = path.basename(filePath);
 
-  // 1. Load: one Document per PDF page.
-  let pages;
-  try {
-    pages = await new PDFLoader(filePath).load();
-  } catch {
-    throw userError(`${filename} could not be read. Is it a valid, non-password-protected PDF?`);
-  }
+  // 1. Load: turn the file into plain text (one Document per page for PDFs, one in total otherwise).
+  const pages = await loadFile(filePath);
 
   // 2. Split: overlapping chunks, so a sentence cut at a boundary survives in one of them.
   const splitter = new RecursiveCharacterTextSplitter({ chunkSize, chunkOverlap });
@@ -55,14 +50,14 @@ export async function ingestFile(
             source: filename,
             conversationId,
             chunk: index,
-            ...(chunk.metadata.loc?.pageNumber && { page: chunk.metadata.loc.pageNumber }),
+            ...(chunk.metadata.page && { page: chunk.metadata.page }), // PDFs only
           },
         }),
     );
 
   if (chunks.length === 0) {
     throw userError(
-      `No text could be extracted from ${filename}. It may be a scanned (image-only) PDF.`,
+      `No text could be extracted from ${filename}. It may be empty, or a scanned (image-only) document.`,
     );
   }
 

@@ -115,7 +115,7 @@ export function ChatApp() {
 
   async function handleDelete(chat: ConversationSummary) {
     const ok = window.confirm(
-      `Delete "${chat.title}"?\n\nIts messages and uploaded PDFs will be removed permanently.`,
+      `Delete "${chat.title}"?\n\nIts messages and uploaded files will be removed permanently.`,
     );
     if (!ok) return;
     try {

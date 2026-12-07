@@ -1,6 +1,9 @@
 import "dotenv/config";
+import crypto from "node:crypto";
 import express from "express";
 import cors from "cors";
+import { pinoHttp } from "pino-http";
+import { logger } from "./logger.js";
 import { chatRouter } from "./routes/chat.js";
 import { ingestRouter } from "./routes/ingest.js";
 import { conversationsRouter } from "./routes/conversations.js";
@@ -17,6 +20,32 @@ const allowedOrigins = (process.env.CORS_ORIGIN || "http://localhost:3000")
   .map((origin) => origin.trim());
 
 app.use(cors({ origin: allowedOrigins }));
+
+// One log line per request: id, method, path, status code and time taken.
+// The request body is never logged (questions can be private). Every route also gets `req.log`,
+// a logger that stamps its lines with the same request id, so one request can be followed
+// through the log with: grep <requestId> logs/current.log
+app.use(
+  pinoHttp({
+    logger,
+    genReqId: (req, res) => {
+      const id = crypto.randomUUID().slice(0, 8);
+      res.setHeader("X-Request-Id", id); // also visible in the browser's network tab
+      return id;
+    },
+    autoLogging: { ignore: (req) => req.url === "/api/health" }, // health checks would drown everything
+    // 5xx = our fault (error), 4xx = the caller's mistake (warn), the rest = info.
+    customLogLevel: (req, res, err) => (err || res.statusCode >= 500 ? "error" : res.statusCode >= 400 ? "warn" : "info"),
+    customSuccessMessage: (req, res) => `${req.method} ${req.url} ${res.statusCode}`,
+    customErrorMessage: (req, res) => `${req.method} ${req.url} ${res.statusCode}`,
+    customProps: (req) => ({ requestId: req.id }),
+    serializers: {
+      req: (req) => ({ id: req.id, method: req.method, url: req.url }),
+      res: (res) => ({ statusCode: res.statusCode }),
+    },
+  }),
+);
+
 app.use(express.json({ limit: "100kb" }));
 
 app.get("/api/health", (req, res) => {
@@ -34,7 +63,7 @@ app.use(errorHandler);
 const port = process.env.PORT || 4000;
 
 app.listen(port, () => {
-  console.log(`Server listening on http://localhost:${port}`);
+  logger.info({ port }, `Server listening on http://localhost:${port}`);
 });
 
 initCache();
@@ -42,7 +71,17 @@ initCache();
 // Create the chat-history tables if needed. If Postgres isn't running yet, keep serving:
 // it is retried on the next chat request.
 initDatabase()
-  .then(() => console.log("Postgres ready (chat history enabled)"))
+  .then(() => logger.info("Postgres ready (chat history enabled)"))
   .catch((err) =>
-    console.warn(`Postgres unavailable (${err.message}). Start it with: docker compose up -d`),
+    logger.warn({ err }, "Postgres unavailable. Start it with: docker compose up -d"),
   );
+
+// Last line of defence: record anything that would otherwise crash the server silently.
+process.on("uncaughtException", (err) => {
+  logger.fatal({ err }, "Uncaught exception, shutting down");
+  logger.flush();
+  setTimeout(() => process.exit(1), 200);
+});
+process.on("unhandledRejection", (reason) => {
+  logger.error({ err: reason instanceof Error ? reason : new Error(String(reason)) }, "Unhandled promise rejection");
+});

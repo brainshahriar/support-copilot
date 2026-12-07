@@ -1,4 +1,5 @@
 import { Redis } from "ioredis";
+import { logger } from "../logger.js";
 
 /**
  * Redis is only a cache here: everything in it can be rebuilt from Postgres.
@@ -16,7 +17,7 @@ function getClient() {
     });
     client.on("error", (err) => warnOnce(err));
     client.on("ready", () => {
-      if (warned) console.log("[redis] connected again, cache enabled");
+      if (warned) logger.info("Redis connected again, cache enabled");
       warned = false;
     });
   }
@@ -26,7 +27,7 @@ function getClient() {
 function warnOnce(err) {
   if (warned) return;
   warned = true;
-  console.warn(`[redis] unavailable, continuing without cache (${err.message})`);
+  logger.warn({ err }, "Redis unavailable, continuing without cache");
 }
 
 export async function cacheGet(key) {
@@ -66,8 +67,8 @@ export function getRedis() {
  */
 export function initCache() {
   if (!process.env.REDIS_URL) {
-    console.warn("REDIS_URL not set: running without a cache");
+    logger.warn("REDIS_URL not set: running without a cache");
     return;
   }
-  getClient().once("ready", () => console.log("Redis ready (cache enabled)"));
+  getClient().once("ready", () => logger.info("Redis ready (cache enabled)"));
 }
