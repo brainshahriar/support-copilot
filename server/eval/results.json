@@ -1,5 +1,5 @@
 {
-  "runAt": "2026-12-07T14:00:55.888Z",
+  "runAt": "2026-12-07T14:11:18.221Z",
   "config": {
     "chatModel": "gemini-3.5-flash-lite",
     "embeddingModel": "gemini-embedding-2",
@@ -16,12 +16,12 @@
     "retrievalChunkHitRate": 92.9,
     "answerCorrectness": 89.3,
     "citationAccuracy": 100,
-    "groundedness": 100,
+    "groundedness": 96.3,
     "correctDeclineRate": 100,
     "overallAccuracy": 90.9,
     "latencyMs": {
-      "average": 4611,
-      "p95": 24170
+      "average": 4196,
+      "p95": 13302
     }
   },
   "byCategory": {
@@ -97,7 +97,7 @@
         }
       ],
       "declined": false,
-      "latencyMs": 1660,
+      "latencyMs": 5189,
       "answerable": true,
       "expectedSource": "brightbox-handbook.pdf",
       "expectedAnswerContains": "10:00",
@@ -144,7 +144,7 @@
         }
       ],
       "declined": false,
-      "latencyMs": 3728,
+      "latencyMs": 1840,
       "answerable": true,
       "expectedSource": "brightbox-handbook.pdf",
       "expectedAnswerContains": "24",
@@ -191,7 +191,7 @@
         }
       ],
       "declined": false,
-      "latencyMs": 1611,
+      "latencyMs": 1646,
       "answerable": true,
       "expectedSource": "brightbox-handbook.pdf",
       "expectedAnswerContains": "5",
@@ -238,7 +238,7 @@
         }
       ],
       "declined": false,
-      "latencyMs": 1506,
+      "latencyMs": 2309,
       "answerable": true,
       "expectedSource": "brightbox-handbook.pdf",
       "expectedAnswerContains": "3",
@@ -285,7 +285,7 @@
         }
       ],
       "declined": false,
-      "latencyMs": 2966,
+      "latencyMs": 13302,
       "answerable": true,
       "expectedSource": "brightbox-handbook.pdf",
       "expectedAnswerContains": "45",
@@ -301,7 +301,7 @@
       "id": 6,
       "category": "paraphrase",
       "question": "How quickly do I have to tell security if my laptop goes missing?",
-      "answer": "A lost or stolen laptop must be reported to the security team within 2 hours.",
+      "answer": "A lost or stolen laptop must be reported to the security team within 2 hours at security@brightbox.example.",
       "confidence": "high",
       "sources": [
         {
@@ -332,7 +332,7 @@
         }
       ],
       "declined": false,
-      "latencyMs": 3693,
+      "latencyMs": 4230,
       "answerable": true,
       "expectedSource": "brightbox-handbook.pdf",
       "expectedAnswerContains": "2 hours",
@@ -379,7 +379,7 @@
         }
       ],
       "declined": false,
-      "latencyMs": 2725,
+      "latencyMs": 1435,
       "answerable": true,
       "expectedSource": "refund-policy.docx",
       "expectedAnswerContains": "30 days",
@@ -426,7 +426,7 @@
         }
       ],
       "declined": false,
-      "latencyMs": 3386,
+      "latencyMs": 9945,
       "answerable": true,
       "expectedSource": "refund-policy.docx",
       "expectedAnswerContains": "annual",
@@ -442,7 +442,7 @@
       "id": 9,
       "category": "lookup",
       "question": "How long does it take to process a refund?",
-      "answer": "Refund requests are processed within 7 business days.",
+      "answer": "Refund requests are reviewed by the Billing team and are processed within 7 business days.",
       "confidence": "high",
       "sources": [
         {
@@ -473,7 +473,7 @@
         }
       ],
       "declined": false,
-      "latencyMs": 1907,
+      "latencyMs": 2307,
       "answerable": true,
       "expectedSource": "refund-policy.docx",
       "expectedAnswerContains": "7 business days",
@@ -520,7 +520,7 @@
         }
       ],
       "declined": false,
-      "latencyMs": 2565,
+      "latencyMs": 5752,
       "answerable": true,
       "expectedSource": "refund-policy.docx",
       "expectedAnswerContains": "original payment method",
@@ -567,7 +567,7 @@
         }
       ],
       "declined": false,
-      "latencyMs": 1379,
+      "latencyMs": 1556,
       "answerable": true,
       "expectedSource": "pricing.csv",
       "expectedAnswerContains": "49",
@@ -614,7 +614,7 @@
         }
       ],
       "declined": false,
-      "latencyMs": 2975,
+      "latencyMs": 1516,
       "answerable": true,
       "expectedSource": "pricing.csv",
       "expectedAnswerContains": "1 TB",
@@ -661,7 +661,7 @@
         }
       ],
       "declined": false,
-      "latencyMs": 2009,
+      "latencyMs": 4085,
       "answerable": true,
       "expectedSource": "pricing.csv",
       "expectedAnswerContains": "50",
@@ -708,7 +708,7 @@
         }
       ],
       "declined": false,
-      "latencyMs": 3450,
+      "latencyMs": 5193,
       "answerable": true,
       "expectedSource": "pricing.csv",
       "expectedAnswerContains": "account manager",
@@ -724,7 +724,7 @@
       "id": 15,
       "category": "aggregate",
       "question": "Which is the cheapest paid plan?",
-      "answer": "The cheapest paid plan is the Starter plan, which costs 9 USD per month.",
+      "answer": "The cheapest paid plan is the Starter plan, with a monthly price of $9.",
       "confidence": "high",
       "sources": [
         {
@@ -755,7 +755,7 @@
         }
       ],
       "declined": false,
-      "latencyMs": 2651,
+      "latencyMs": 1624,
       "answerable": true,
       "expectedSource": "pricing.csv",
       "expectedAnswerContains": "Starter",
@@ -771,7 +771,7 @@
       "id": 16,
       "category": "aggregate",
       "question": "Of the plans with a fixed price, which one has the most storage?",
-      "answer": "The Business plan has the most storage among plans with a fixed price, offering 20 TB.",
+      "answer": "The Business plan has the most storage among the plans with a fixed price, offering 20 TB.",
       "confidence": "high",
       "sources": [
         {
@@ -802,7 +802,7 @@
         }
       ],
       "declined": false,
-      "latencyMs": 4827,
+      "latencyMs": 1393,
       "answerable": true,
       "expectedSource": "pricing.csv",
       "expectedAnswerContains": "Business",
@@ -849,7 +849,7 @@
         }
       ],
       "declined": false,
-      "latencyMs": 1323,
+      "latencyMs": 22749,
       "answerable": true,
       "expectedSource": "onboarding-guide.md",
       "expectedAnswerContains": "2nd floor",
@@ -896,7 +896,7 @@
         }
       ],
       "declined": false,
-      "latencyMs": 4413,
+      "latencyMs": 1545,
       "answerable": true,
       "expectedSource": "onboarding-guide.md",
       "expectedAnswerContains": "5512",
@@ -943,7 +943,7 @@
         }
       ],
       "declined": false,
-      "latencyMs": 1393,
+      "latencyMs": 6548,
       "answerable": true,
       "expectedSource": "onboarding-guide.md",
       "expectedAnswerContains": "3 months",
@@ -990,7 +990,7 @@
         }
       ],
       "declined": false,
-      "latencyMs": 1741,
+      "latencyMs": 3238,
       "answerable": true,
       "expectedSource": "onboarding-guide.md",
       "expectedAnswerContains": "5 days",
@@ -1037,7 +1037,7 @@
         }
       ],
       "declined": false,
-      "latencyMs": 1888,
+      "latencyMs": 4494,
       "answerable": true,
       "expectedSource": "faq.txt",
       "expectedAnswerContains": "30 days",
@@ -1084,7 +1084,7 @@
         }
       ],
       "declined": false,
-      "latencyMs": 24170,
+      "latencyMs": 7472,
       "answerable": true,
       "expectedSource": "faq.txt",
       "expectedAnswerContains": [
@@ -1135,7 +1135,7 @@
         }
       ],
       "declined": false,
-      "latencyMs": 22773,
+      "latencyMs": 1519,
       "answerable": true,
       "expectedSource": "faq.txt",
       "expectedAnswerContains": "AES-256",
@@ -1182,7 +1182,7 @@
         }
       ],
       "declined": false,
-      "latencyMs": 1814,
+      "latencyMs": 3399,
       "answerable": true,
       "expectedSource": "faq.txt",
       "expectedAnswerContains": "99.9%",
@@ -1229,7 +1229,7 @@
         }
       ],
       "declined": false,
-      "latencyMs": 3909,
+      "latencyMs": 1483,
       "answerable": true,
       "expectedSource": "faq.txt",
       "expectedAnswerContains": "100 MB",
@@ -1271,7 +1271,7 @@
         }
       ],
       "declined": true,
-      "latencyMs": 2966,
+      "latencyMs": 1966,
       "answerable": false,
       "passed": true
     },
@@ -1305,7 +1305,7 @@
         }
       ],
       "declined": true,
-      "latencyMs": 3176,
+      "latencyMs": 4341,
       "answerable": false,
       "passed": true
     },
@@ -1339,7 +1339,7 @@
         }
       ],
       "declined": true,
-      "latencyMs": 3216,
+      "latencyMs": 1235,
       "answerable": false,
       "passed": true
     },
@@ -1373,7 +1373,7 @@
         }
       ],
       "declined": true,
-      "latencyMs": 1487,
+      "latencyMs": 2364,
       "answerable": false,
       "passed": true
     },
@@ -1407,7 +1407,7 @@
         }
       ],
       "declined": true,
-      "latencyMs": 1652,
+      "latencyMs": 1469,
       "answerable": false,
       "passed": true
     },
@@ -1441,7 +1441,7 @@
         }
       ],
       "declined": true,
-      "latencyMs": 4094,
+      "latencyMs": 4821,
       "answerable": true,
       "expectedSource": "transactions.csv",
       "expectedAnswerContains": "9407",
@@ -1457,7 +1457,7 @@
       "id": 32,
       "category": "aggregate-large",
       "question": "What is the largest single transaction amount?",
-      "answer": "The largest single transaction amount is 1231.",
+      "answer": "The largest single transaction amount is 1231, for a Pharmacy purchase on 2026-03-18.",
       "confidence": "high",
       "sources": [
         {
@@ -1488,7 +1488,7 @@
         }
       ],
       "declined": false,
-      "latencyMs": 24639,
+      "latencyMs": 2835,
       "answerable": true,
       "expectedSource": "transactions.csv",
       "expectedAnswerContains": "1234",
@@ -1504,9 +1504,14 @@
       "id": 33,
       "category": "aggregate-large",
       "question": "How many transactions are in the Food category?",
-      "answer": "I don't know based on the provided documents.",
-      "confidence": "low",
-      "sources": [],
+      "answer": "There are 7 transactions in the Food category.",
+      "confidence": "high",
+      "sources": [
+        {
+          "doc": "transactions.csv",
+          "page": null
+        }
+      ],
       "retrieved": [
         {
           "source": "transactions.csv",
@@ -1529,17 +1534,17 @@
           "chunk": 1
         }
       ],
-      "declined": true,
-      "latencyMs": 4487,
+      "declined": false,
+      "latencyMs": 3661,
       "answerable": true,
       "expectedSource": "transactions.csv",
       "expectedAnswerContains": "10",
       "sourceHit": true,
       "chunkHit": true,
       "correct": false,
-      "citationOk": false,
-      "grounded": null,
-      "unsupportedClaims": null,
+      "citationOk": true,
+      "grounded": false,
+      "unsupportedClaims": "The context actually contains 8 transactions in the Food category: Groceries on 2026-05-02 (Amount: 1128), Lunch on 2026-05-14 (Amount: 293), Dinner out on 2026-05-19 (Amount: 757), Groceries on 2026-05-24 (Amount: 438), Coffee on 2026-06-04 (Amount: 1019), Coffee on 2026-01-14 (Amount: 532), Groceries on 2026-02-05 (Amount: 64), Groceries on 2026-02-16 (Amount: 458), plus Coffee on 2026-02-20 (Amount: 556).",
       "passed": false
     }
   ]

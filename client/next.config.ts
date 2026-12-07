@@ -1,7 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // Build a small self-contained server (.next/standalone) for the Docker image. No effect on `next dev`.
+  output: "standalone",
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {

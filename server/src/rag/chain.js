@@ -43,6 +43,9 @@ function getBaseModel() {
   });
 }
 
+// Stop when EITHER the visitor disconnects OR this attempt times out.
+const combine = (...signals) => AbortSignal.any(signals.filter(Boolean));
+
 // Tokens are what Gemini bills and rate-limits by, so every answer's usage is logged.
 function logUsage(usage, mode) {
   if (!usage) return;
@@ -178,7 +181,7 @@ export async function answerWithDocs(question, { history = [], summary = null, c
   if (!messages) return { result: NOT_FOUND, docs };
 
   for (let attempt = 1; attempt <= 2; attempt++) {
-    const response = await withRetry(() => getChatModel().invoke(messages), { label: "gemini-answer" });
+    const response = await withRetry((signal) => getChatModel().invoke(messages, { signal }), { label: "gemini-answer" });
     logUsage(response.usage_metadata, "answer");
     const result = validate(response.text, docs);
     if (result) return { result, docs };
@@ -211,7 +214,7 @@ export async function* streamAnswer(question, { signal, history = [], summary = 
   let raw = "";
   let sent = 0; // how many characters of "answer" have been yielded so far
   let usage;
-  const chunks = retryingStream(() => getChatModel().stream(messages, { signal }), { label: "gemini-stream" });
+  const chunks = retryingStream((attemptSignal) => getChatModel().stream(messages, { signal: combine(signal, attemptSignal) }), { label: "gemini-stream" });
   for await (const chunk of chunks) {
     raw += chunk.text;
     if (chunk.usage_metadata) usage = chunk.usage_metadata;
@@ -228,7 +231,7 @@ export async function* streamAnswer(question, { signal, history = [], summary = 
   if (!result) {
     // One retry without streaming. The client replaces the preview with the final "result".
     logger.warn("Streamed answer failed validation, retrying once");
-    const response = await withRetry(() => getChatModel().invoke(messages, { signal }), { label: "gemini-answer" });
+    const response = await withRetry((attemptSignal) => getChatModel().invoke(messages, { signal: combine(signal, attemptSignal) }), { label: "gemini-answer" });
     result = validate(response.text, docs);
   }
   if (!result) throw invalidAnswerError();

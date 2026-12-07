@@ -6,6 +6,11 @@ services:
     volumes:
       - chroma_data:/data
     restart: unless-stopped
+    healthcheck: # the image has bash but no curl: open a TCP connection to the port
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/8000'"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
   # Full, permanent chat history.
   postgres:
@@ -33,7 +38,58 @@ services:
     ports:
       - "6379:6379"
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # ── The application itself ─────────────────────────────────────────────────
+  # Behind the "app" profile so that a plain `docker compose up -d` still starts only the
+  # databases (for development with `npm run dev`, which uses the same ports 3000 and 4000).
+  #   Everything in Docker :  docker compose --profile app up --build
+  #   Open                 :  http://localhost:3000
+
+  server:
+    profiles: ["app"]
+    build: ./server
+    env_file:
+      - path: ./server/.env # GOOGLE_API_KEY and model names (copy server/.env.example first)
+        required: true
+    environment: # inside the Docker network the databases are reached by service name, not localhost
+      PORT: 4000
+      CHROMA_URL: http://chroma:8000
+      DATABASE_URL: postgres://copilot:copilot@postgres:5432/support_copilot
+      REDIS_URL: redis://redis:6379
+      CORS_ORIGIN: http://localhost:${CLIENT_PORT:-3000}
+    ports:
+      - "${SERVER_PORT:-4000}:4000"
+    volumes:
+      - uploads:/app/documents # uploaded files
+    depends_on:
+      chroma:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  client:
+    profiles: ["app"]
+    build:
+      context: ./client
+      args:
+        # Used by the visitor's BROWSER, so it must be reachable from outside Docker.
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:4000}
+    ports:
+      - "${CLIENT_PORT:-3000}:3000"
+    depends_on:
+      server:
+        condition: service_healthy
+    restart: unless-stopped
 
 volumes:
   chroma_data:
+  uploads:
   postgres_data:

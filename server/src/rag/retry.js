@@ -23,7 +23,37 @@ function retryHintMs(err) {
   return seconds > 0 ? Math.ceil(seconds * 1000) + 500 : 0;
 }
 
-const DEFAULTS = { retries: 3, baseMs: 1000, maxWaitMs: 10_000, label: "gemini" };
+// A call that never returns is worse than one that fails: the visitor's page just hangs and retrying
+// never starts. Each attempt therefore gets a time limit. (When Gemini is overloaded it sometimes
+// accepts a request and then sits on it for minutes.)
+const TIMEOUT_MS = Number(process.env.GEMINI_TIMEOUT_MS) || 30_000;
+
+const DEFAULTS = { retries: 3, baseMs: 1000, maxWaitMs: 10_000, timeoutMs: TIMEOUT_MS, label: "gemini" };
+
+// Thrown when an attempt takes too long. status 504 makes it retryable and gives it a clean message.
+function timeoutError(ms) {
+  return Object.assign(new Error(`Gemini did not respond within ${Math.round(ms / 1000)} seconds`), { status: 504 });
+}
+
+/**
+ * Run one attempt of `fn(signal)`, giving up after `timeoutMs`. The signal is aborted on timeout so a
+ * call that honours it stops; the race guarantees we stop waiting even if it does not.
+ */
+async function runAttempt(fn, timeoutMs) {
+  const controller = new AbortController();
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(timeoutError(timeoutMs));
+    }, timeoutMs);
+  });
+  try {
+    return await Promise.race([fn(controller.signal), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /**
  * How long to wait before retry number `attempt + 1`, or null if we should give up.
@@ -55,12 +85,12 @@ function nextDelay(err, attempt, { retries, baseMs, maxWaitMs, label }) {
   return waitMs;
 }
 
-/** Run `fn`, retrying 429 / 5xx / network errors with backoff. Throws the original error when giving up. */
+/** Run `fn(signal)`, retrying 429 / 5xx / timeouts / network errors with backoff. Throws the last error when giving up. */
 export async function withRetry(fn, options = {}) {
   const opts = { ...DEFAULTS, ...options };
   for (let attempt = 0; ; attempt++) {
     try {
-      return await fn();
+      return await runAttempt(fn, opts.timeoutMs);
     } catch (err) {
       const waitMs = nextDelay(err, attempt, opts);
       if (waitMs === null) throw err;
@@ -78,10 +108,29 @@ export async function* retryingStream(makeStream, options = {}) {
   const opts = { ...DEFAULTS, ...options };
   for (let attempt = 0; ; attempt++) {
     let started = false;
+    const controller = new AbortController();
     try {
-      for await (const chunk of await makeStream()) {
+      const iterator = (await makeStream(controller.signal))[Symbol.asyncIterator]();
+
+      // Only the wait for the first chunk is time-limited: once words are flowing, a long answer is fine.
+      let timer;
+      const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          controller.abort();
+          reject(timeoutError(opts.timeoutMs));
+        }, opts.timeoutMs);
+      });
+      let next;
+      try {
+        next = await Promise.race([iterator.next(), timeout]);
+      } finally {
+        clearTimeout(timer);
+      }
+
+      while (!next.done) {
         started = true;
-        yield chunk;
+        yield next.value;
+        next = await iterator.next();
       }
       return;
     } catch (err) {
