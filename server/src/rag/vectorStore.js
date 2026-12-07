@@ -84,8 +84,13 @@ export function getVectorStore() {
   });
 }
 
-// Deletes the whole collection. Used when re-ingesting with new chunk settings,
-// so old and new chunks never mix.
+// Remove every chunk that belongs to one conversation (when the conversation is deleted).
+export async function deleteConversationChunks(conversationId) {
+  await getVectorStore().delete({ filter: { conversationId } });
+}
+
+// Deletes the whole collection: every document of every conversation.
+// Used when re-ingesting with new chunk settings, so old and new chunks never mix.
 export async function resetCollection() {
   const client = getChromaClient();
   try {

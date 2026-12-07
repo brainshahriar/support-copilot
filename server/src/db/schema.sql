@@ -23,3 +23,15 @@ CREATE TABLE IF NOT EXISTS messages (
 
 -- Every read is "the messages of one conversation, in order".
 CREATE INDEX IF NOT EXISTS messages_conversation_id_idx ON messages (conversation_id, id);
+
+-- PDFs uploaded into a conversation. Their chunks live in Chroma, tagged with the same
+-- conversation_id, so each chat only searches its own documents.
+CREATE TABLE IF NOT EXISTS documents (
+  id              bigint      GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  conversation_id uuid        NOT NULL REFERENCES conversations (id) ON DELETE CASCADE,
+  filename        text        NOT NULL,
+  pages           integer     NOT NULL,
+  chunks          integer     NOT NULL,
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (conversation_id, filename) -- re-uploading a file replaces it
+);

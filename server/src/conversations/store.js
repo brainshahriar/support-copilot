@@ -84,6 +84,7 @@ export async function getConversationMessages(conversationId) {
   return {
     id: conversationId,
     createdAt: found[0].created_at,
+    documents: await listDocuments(conversationId),
     messages: rows.map((m) => ({
       id: String(m.id),
       role: m.role,
@@ -98,4 +99,67 @@ export async function getConversationMessages(conversationId) {
 /** Called after a summary is written: the cached context is out of date. */
 export function forgetCachedContext(conversationId) {
   return cacheDelete(cacheKey(conversationId));
+}
+
+export async function conversationExists(conversationId) {
+  const { rowCount } = await query("SELECT 1 FROM conversations WHERE id = $1", [conversationId]);
+  return rowCount === 1;
+}
+
+/** Remember that a PDF belongs to a conversation. Re-uploading the same filename updates it. */
+export async function recordDocument(conversationId, { filename, pages, chunks }) {
+  await transaction(async (db) => {
+    await db.query(
+      `INSERT INTO documents (conversation_id, filename, pages, chunks)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (conversation_id, filename)
+       DO UPDATE SET pages = EXCLUDED.pages, chunks = EXCLUDED.chunks, created_at = now()`,
+      [conversationId, filename, pages, chunks],
+    );
+    await db.query("UPDATE conversations SET updated_at = now() WHERE id = $1", [conversationId]);
+  });
+}
+
+export async function listDocuments(conversationId) {
+  const { rows } = await query(
+    `SELECT filename, pages, chunks, created_at AS "createdAt"
+       FROM documents
+      WHERE conversation_id = $1
+      ORDER BY id`,
+    [conversationId],
+  );
+  return rows;
+}
+
+/**
+ * Conversations for the sidebar, most recently active first.
+ * Title = the first question, or the first uploaded file if nothing was asked yet.
+ * Empty conversations (e.g. a first question that failed) are left out.
+ */
+export async function listConversations(limit = 50) {
+  const { rows } = await query(
+    `SELECT c.id,
+            c.updated_at AS "updatedAt",
+            COALESCE(
+              (SELECT content FROM messages m
+                WHERE m.conversation_id = c.id AND m.role = 'user' ORDER BY m.id LIMIT 1),
+              (SELECT filename FROM documents d WHERE d.conversation_id = c.id ORDER BY d.id LIMIT 1)
+            ) AS title,
+            (SELECT count(*) FROM messages m WHERE m.conversation_id = c.id)::int AS "messageCount",
+            (SELECT count(*) FROM documents d WHERE d.conversation_id = c.id)::int AS "documentCount"
+       FROM conversations c
+      WHERE EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id)
+         OR EXISTS (SELECT 1 FROM documents d WHERE d.conversation_id = c.id)
+      ORDER BY c.updated_at DESC
+      LIMIT $1`,
+    [limit],
+  );
+  return rows;
+}
+
+/** Delete a conversation's rows (messages and documents go with it: ON DELETE CASCADE) and its cache. */
+export async function deleteConversation(conversationId) {
+  const { rowCount } = await query("DELETE FROM conversations WHERE id = $1", [conversationId]);
+  await cacheDelete(cacheKey(conversationId));
+  return rowCount === 1;
 }

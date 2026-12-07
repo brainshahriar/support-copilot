@@ -50,6 +50,7 @@ chatRouter.post("/", async (req, res) => {
   const result = await answerQuestion(question, {
     history: conversation.messages,
     summary: conversation.summary,
+    conversationId: conversation.id,
   });
   await saveTurn(conversation, question, result);
   summarizeInBackground(conversation, question, result);
@@ -97,6 +98,7 @@ chatRouter.post("/stream", async (req, res) => {
       signal: controller.signal,
       history: conversation.messages,
       summary: conversation.summary,
+      conversationId: conversation.id,
     });
     for await (const part of stream) {
       if (part.type === "token") {

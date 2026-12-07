@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { uploadDocument } from "@/lib/api";
+import { uploadDocument, type IngestResponse } from "@/lib/api";
 
 type Status =
   | { kind: "idle" }
@@ -9,18 +9,24 @@ type Status =
   | { kind: "done"; message: string }
   | { kind: "error"; message: string };
 
-// File picker that sends a PDF to POST /api/ingest and reports the result.
-export function UploadButton() {
+type UploadButtonProps = {
+  conversationId: string | null; // upload into this chat; null = the server starts a new chat
+  onUploaded: (result: IngestResponse) => void;
+};
+
+// File picker that sends a PDF to POST /api/ingest (into the open chat) and reports the result.
+export function UploadButton({ conversationId, onUploaded }: UploadButtonProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [status, setStatus] = useState<Status>({ kind: "idle" });
 
   async function handleFile(file: File) {
     setStatus({ kind: "uploading", filename: file.name });
     try {
-      const result = await uploadDocument(file);
+      const result = await uploadDocument(file, conversationId);
+      onUploaded(result);
       setStatus({
         kind: "done",
-        message: `Added ${result.filename}: ${result.pages} pages, ${result.chunks} chunks.`,
+        message: `Added ${result.filename} to this chat: ${result.pages} pages, ${result.chunks} chunks.`,
       });
     } catch (err) {
       setStatus({ kind: "error", message: (err as Error).message });

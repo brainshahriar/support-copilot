@@ -4,7 +4,26 @@
 export type Source = { doc: string; page: number | null };
 export type Confidence = "high" | "medium" | "low";
 export type ChatResponse = { answer: string; sources: Source[]; confidence: Confidence };
-export type IngestResponse = { filename: string; pages: number; chunks: number };
+export type DocumentInfo = { filename: string; pages: number; chunks: number };
+export type IngestResponse = DocumentInfo & { conversationId: string };
+
+// One row of the sidebar, from GET /api/conversations.
+export type ConversationSummary = {
+  id: string;
+  title: string;
+  updatedAt: string;
+  messageCount: number;
+  documentCount: number;
+};
+
+export function listConversations(): Promise<ConversationSummary[]> {
+  return request<ConversationSummary[]>("/api/conversations", { method: "GET" });
+}
+
+/** Deletes the chat and everything in it: messages, uploaded PDFs and their chunks. */
+export async function deleteConversation(id: string): Promise<void> {
+  await request<null>(`/api/conversations/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
 
 // A saved message, as returned by GET /api/conversations/:id.
 export type StoredMessage = {
@@ -15,7 +34,12 @@ export type StoredMessage = {
   confidence: Confidence | null;
   createdAt: string;
 };
-export type Conversation = { id: string; createdAt: string; messages: StoredMessage[] };
+export type Conversation = {
+  id: string;
+  createdAt: string;
+  documents: DocumentInfo[];
+  messages: StoredMessage[];
+};
 
 /** Load a saved conversation. Resolves to null if it no longer exists. */
 export async function getConversation(id: string): Promise<Conversation | null> {
@@ -128,8 +152,10 @@ export async function streamQuestion(
   }
 }
 
-export function uploadDocument(file: File): Promise<IngestResponse> {
+/** Upload a PDF into a chat. Without a conversationId the server starts a new chat for it. */
+export function uploadDocument(file: File, conversationId?: string | null): Promise<IngestResponse> {
   const form = new FormData();
+  if (conversationId) form.append("conversationId", conversationId);
   form.append("file", file); // field name must match upload.single("file") on the server
   return request<IngestResponse>("/api/ingest", { method: "POST", body: form });
 }

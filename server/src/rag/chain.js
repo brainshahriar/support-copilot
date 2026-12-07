@@ -91,9 +91,12 @@ function formatContext(docs) {
 //   1. make the question searchable on its own (only matters for follow-ups),
 //   2. retrieve the top chunks (same search as Step 5),
 //   3. fill the prompt: rules + summary + retrieved context + recent messages + the question.
-async function prepare(question, { history = [], summary = null } = {}) {
+async function prepare(question, { history = [], summary = null, conversationId } = {}) {
   const searchQuery = await rewriteForSearch(question, { history, summary });
-  const docs = await getVectorStore().similaritySearch(searchQuery, TOP_K);
+  // A conversation only searches the documents uploaded into it.
+  // Without a conversationId (npm run ask) every document is searched.
+  const filter = conversationId ? { conversationId } : undefined;
+  const docs = await getVectorStore().similaritySearch(searchQuery, TOP_K, filter);
   if (docs.length === 0) return { docs, messages: null, searchQuery };
 
   const messages = await prompt.formatMessages({
@@ -147,8 +150,8 @@ function invalidAnswerError() {
  * If the JSON fails validation, ask once more; if that fails too, throw.
  * @returns {Promise<{ answer: string, sources: { doc: string, page: number|null }[], confidence: "high"|"medium"|"low" }>}
  */
-export async function answerQuestion(question, { history = [], summary = null } = {}) {
-  const { docs, messages } = await prepare(question, { history, summary });
+export async function answerQuestion(question, { history = [], summary = null, conversationId } = {}) {
+  const { docs, messages } = await prepare(question, { history, summary, conversationId });
   if (!messages) return NOT_FOUND;
 
   for (let attempt = 1; attempt <= 2; attempt++) {
@@ -173,8 +176,8 @@ export async function answerQuestion(question, { history = [], summary = null } 
  * Pass an AbortSignal to stop generation (e.g. when the browser disconnects).
  * history/summary come from the conversation (Step 11); omit them for a one-off question.
  */
-export async function* streamAnswer(question, { signal, history = [], summary = null } = {}) {
-  const { docs, messages } = await prepare(question, { history, summary });
+export async function* streamAnswer(question, { signal, history = [], summary = null, conversationId } = {}) {
+  const { docs, messages } = await prepare(question, { history, summary, conversationId });
   if (!messages) {
     yield { type: "token", text: NO_ANSWER };
     yield { type: "result", ...NOT_FOUND };

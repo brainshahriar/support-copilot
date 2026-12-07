@@ -12,13 +12,23 @@ function userError(message) {
 export const DEFAULT_CHUNK_SIZE = 1000;
 export const DEFAULT_CHUNK_OVERLAP = 200;
 
+// Documents ingested from the command line (npm run ingest) belong to no chat.
+// They are visible to `npm run search` / `npm run ask`, but not in the web app.
+export const CLI_SCOPE = "cli";
+
 /**
  * Load a PDF, split it into chunks, embed them and store them in Chroma.
- * Re-ingesting the same file replaces its previous chunks instead of duplicating them.
+ * Every chunk is tagged with the conversation it belongs to, so each chat only searches
+ * its own documents. Re-ingesting the same file in the same conversation replaces its
+ * previous chunks instead of duplicating them.
  */
 export async function ingestFile(
   filePath,
-  { chunkSize = DEFAULT_CHUNK_SIZE, chunkOverlap = DEFAULT_CHUNK_OVERLAP } = {},
+  {
+    conversationId = CLI_SCOPE,
+    chunkSize = DEFAULT_CHUNK_SIZE,
+    chunkOverlap = DEFAULT_CHUNK_OVERLAP,
+  } = {},
 ) {
   const filename = path.basename(filePath);
 
@@ -43,6 +53,7 @@ export async function ingestFile(
           pageContent: chunk.pageContent,
           metadata: {
             source: filename,
+            conversationId,
             chunk: index,
             ...(chunk.metadata.loc?.pageNumber && { page: chunk.metadata.loc.pageNumber }),
           },
@@ -55,12 +66,13 @@ export async function ingestFile(
     );
   }
 
-  // 3 + 4. Embed and store. Remove this file's old chunks first so re-ingesting is safe.
+  // 3 + 4. Embed and store. Remove this file's old chunks (in this conversation only) first,
+  // so re-ingesting is safe. Chroma needs $and to match on two fields.
   const vectorStore = getVectorStore();
   await vectorStore.ensureCollection();
-  await vectorStore.delete({ filter: { source: filename } });
+  await vectorStore.delete({ filter: { $and: [{ source: filename }, { conversationId }] } });
   await vectorStore.addDocuments(chunks, {
-    ids: chunks.map((c) => `${filename}::${c.metadata.chunk}`),
+    ids: chunks.map((c) => `${conversationId}::${filename}::${c.metadata.chunk}`),
   });
 
   return { filename, pages: pages.length, chunks: chunks.length };

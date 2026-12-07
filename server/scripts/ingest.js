@@ -1,7 +1,10 @@
 // Usage:
 //   npm run ingest documents/file.pdf
 //   npm run ingest documents/file.pdf -- --chunk-size 500 --chunk-overlap 100
-//   npm run ingest documents/file.pdf -- --reset     (delete all stored chunks first)
+//   npm run ingest documents/file.pdf -- --reset     (delete ALL stored chunks first, every chat's too)
+//
+// Documents ingested here belong to no chat: `npm run search` and `npm run ask` can find them,
+// but the web app only searches documents uploaded into the open chat.
 import "dotenv/config";
 import { parseArgs } from "node:util";
 import { ingestFile, DEFAULT_CHUNK_SIZE, DEFAULT_CHUNK_OVERLAP } from "../src/rag/ingest.js";

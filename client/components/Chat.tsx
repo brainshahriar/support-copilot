@@ -1,11 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { getConversation, streamQuestion, type Confidence, type Source, type StoredMessage } from "@/lib/api";
+import { streamQuestion, type Confidence, type DocumentInfo, type Source, type StoredMessage } from "@/lib/api";
 import { ConfidenceBadge } from "./ConfidenceBadge";
 import { SourceChips } from "./SourceChips";
 
-type Message =
+export type Message =
   | { id: string; role: "user"; content: string }
   | {
       id: string;
@@ -19,11 +19,8 @@ type Message =
 
 type AnswerStatus = "streaming" | "done" | "stopped";
 
-// The current conversation's id is kept in localStorage, so a refresh continues the same chat.
-// The messages themselves live in Postgres (the server); the browser only remembers which chat.
-const STORAGE_KEY = "support-copilot:conversationId";
-
-function fromStored(msg: StoredMessage): Message {
+/** Convert a message saved on the server into what the chat displays. */
+export function fromStored(msg: StoredMessage): Message {
   return msg.role === "user"
     ? { id: msg.id, role: "user", content: msg.content }
     : {
@@ -36,63 +33,29 @@ function fromStored(msg: StoredMessage): Message {
       };
 }
 
-export function Chat() {
-  const [messages, setMessages] = useState<Message[]>([]);
-  const [conversationId, setConversationId] = useState<string | null>(null);
-  const [restoring, setRestoring] = useState(true);
+type ChatProps = {
+  conversationId: string | null; // null = a new chat, not created on the server yet
+  initialMessages: Message[];
+  documents: DocumentInfo[]; // PDFs uploaded into this chat
+  onConversationCreated: (id: string) => void; // the first question created the chat
+  onTurnComplete: () => void; // an answer was saved (refresh the sidebar)
+};
+
+// One conversation: its messages and the question box. Which conversation is open,
+// and loading/saving it, is handled by ChatApp. Remounted (via `key`) when switching chats.
+export function Chat({ conversationId, initialMessages, documents, onConversationCreated, onTurnComplete }: ChatProps) {
+  const [messages, setMessages] = useState<Message[]>(initialMessages);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
-
-  // On first load, restore the previous conversation (if any) from the server.
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      const savedId = localStorage.getItem(STORAGE_KEY);
-      try {
-        const saved = savedId ? await getConversation(savedId) : null;
-        if (cancelled) return;
-        if (saved) {
-          setConversationId(saved.id);
-          setMessages(saved.messages.map(fromStored));
-        } else if (savedId) {
-          localStorage.removeItem(STORAGE_KEY); // it no longer exists on the server
-        }
-      } catch (err) {
-        if (!cancelled) {
-          setMessages([
-            { id: crypto.randomUUID(), role: "error", content: `Couldn't load your previous chat: ${(err as Error).message}` },
-          ]);
-        }
-      } finally {
-        if (!cancelled) setRestoring(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  function rememberConversation(id: string) {
-    setConversationId(id);
-    localStorage.setItem(STORAGE_KEY, id);
-  }
-
-  // Start over: the next question creates a new conversation on the server.
-  function newChat() {
-    abortRef.current?.abort();
-    setMessages([]);
-    setConversationId(null);
-    localStorage.removeItem(STORAGE_KEY);
-  }
 
   // Keep the newest text in view while it streams in.
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
-  // Leaving the page cancels an answer in progress (the server then stops generating).
+  // Leaving the chat (switching, new chat, closing the page) cancels an answer in progress.
   useEffect(() => () => abortRef.current?.abort(), []);
 
   // Update one assistant message in place.
@@ -122,13 +85,16 @@ export function Chat() {
       await streamQuestion(question, {
         signal: controller.signal,
         conversationId,
-        onConversation: rememberConversation,
+        onConversation: (id) => {
+          if (id !== conversationId) onConversationCreated(id);
+        },
         onToken: (text) => updateAnswer(answerId, (msg) => ({ content: msg.content + text })),
         // The validated result is the source of truth: it replaces the streamed preview.
         onResult: ({ answer, sources, confidence }) =>
           updateAnswer(answerId, () => ({ content: answer, sources, confidence })),
       });
       updateAnswer(answerId, () => ({ status: "done" }));
+      onTurnComplete();
     } catch (err) {
       if (controller.signal.aborted) {
         updateAnswer(answerId, () => ({ status: "stopped" }));
@@ -148,26 +114,32 @@ export function Chat() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      {/* Documents this chat can search */}
+      {documents.length > 0 && (
+        <div className="border-b border-zinc-200 px-4 py-2 dark:border-zinc-800">
+          <ul className="mx-auto flex max-w-3xl flex-wrap items-center gap-1.5 text-xs" aria-label="Documents in this chat">
+            <li className="text-zinc-500">Searching:</li>
+            {documents.map((d) => (
+              <li
+                key={d.filename}
+                title={`${d.filename}: ${d.pages} pages, ${d.chunks} chunks`}
+                className="max-w-64 truncate rounded-md bg-zinc-100 px-2 py-0.5 text-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
+              >
+                📄 {d.filename}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       {/* Message list */}
       <div className="flex-1 overflow-y-auto px-4 py-6" aria-live="polite" aria-busy={loading}>
         <div className="mx-auto flex max-w-3xl flex-col gap-4">
-          {messages.length > 0 && (
-            <div className="-mt-2 flex justify-end">
-              <button
-                type="button"
-                onClick={newChat}
-                className="rounded-md px-2 py-1 text-xs text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
-              >
-                + New chat
-              </button>
-            </div>
-          )}
-
           {messages.length === 0 && (
             <p className="mt-16 text-center text-sm text-zinc-500">
-              {restoring
-                ? "Loading your previous chat…"
-                : "Upload a PDF, then ask a question about it. Follow-up questions remember the conversation."}
+              {documents.length === 0
+                ? "Upload a PDF to this chat, then ask about it. Each chat only searches its own documents."
+                : "Ask a question about the documents above. Follow-up questions remember the conversation."}
             </p>
           )}
 
