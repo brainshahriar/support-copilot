@@ -59,6 +59,27 @@ function apiUrl(path: string): string {
   return `${base.replace(/\/$/, "")}${path}`;
 }
 
+/**
+ * An error from the server. `retryAfter` (seconds) is set when the server asked the visitor
+ * to slow down (HTTP 429), or said it is out of capacity for today (503).
+ */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public status: number,
+    public retryAfter?: number,
+  ) {
+    super(message);
+  }
+}
+
+// Turn a failed response into an ApiError, using the { error, retryAfter } the server sends.
+async function toApiError(res: Response): Promise<ApiError> {
+  const body = await res.json().catch(() => null);
+  const retryAfter = Number(body?.retryAfter ?? res.headers.get("Retry-After")) || undefined;
+  return new ApiError(body?.error ?? `Request failed (HTTP ${res.status}).`, res.status, retryAfter);
+}
+
 // The server always answers errors as { error: "..." }; surface that message.
 async function request<T>(path: string, init: RequestInit): Promise<T> {
   let res: Response;
@@ -68,11 +89,8 @@ async function request<T>(path: string, init: RequestInit): Promise<T> {
     throw new Error("Cannot reach the server. Is it running on " + process.env.NEXT_PUBLIC_API_URL + "?");
   }
 
-  const body = await res.json().catch(() => null);
-  if (!res.ok) {
-    throw new Error(body?.error ?? `Request failed (HTTP ${res.status}).`);
-  }
-  return body as T;
+  if (!res.ok) throw await toApiError(res);
+  return (await res.json().catch(() => null)) as T;
 }
 
 export function askQuestion(question: string): Promise<ChatResponse> {
@@ -115,10 +133,7 @@ export async function streamQuestion(
   }
 
   // Errors before streaming starts (e.g. validation) are normal JSON responses.
-  if (!res.ok || !res.body) {
-    const body = await res.json().catch(() => null);
-    throw new Error(body?.error ?? `Request failed (HTTP ${res.status}).`);
-  }
+  if (!res.ok || !res.body) throw await toApiError(res);
 
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = "";

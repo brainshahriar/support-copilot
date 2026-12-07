@@ -1,6 +1,6 @@
 import { ChatGoogleGenerativeAI } from "@langchain/google-genai";
 import { query } from "../db/postgres.js";
-import { withRateLimitRetry } from "../rag/vectorStore.js";
+import { withRetry } from "../rag/retry.js";
 import { forgetCachedContext } from "./store.js";
 
 // Once more than SUMMARIZE_AFTER messages are being sent verbatim, fold all but the
@@ -32,7 +32,7 @@ export async function summarizeIfNeeded(conversation) {
     const older = messages.slice(0, messages.length - KEEP_RECENT);
     const transcript = older.map((m) => `${m.role === "user" ? "User" : "Assistant"}: ${m.content}`).join("\n");
 
-    const response = await withRateLimitRetry(() =>
+    const response = await withRetry(() =>
       getSummaryModel().invoke([
         [
           "system",

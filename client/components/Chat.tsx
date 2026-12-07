@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { streamQuestion, type Confidence, type DocumentInfo, type Source, type StoredMessage } from "@/lib/api";
+import { ApiError, streamQuestion, type Confidence, type DocumentInfo, type Source, type StoredMessage } from "@/lib/api";
 import { ConfidenceBadge } from "./ConfidenceBadge";
 import { SourceChips } from "./SourceChips";
 
@@ -47,6 +47,8 @@ export function Chat({ conversationId, initialMessages, documents, onConversatio
   const [messages, setMessages] = useState<Message[]>(initialMessages);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
+  // Set when the server says "too many requests": seconds left until the visitor may ask again.
+  const [cooldown, setCooldown] = useState<number | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
 
@@ -54,6 +56,14 @@ export function Chat({ conversationId, initialMessages, documents, onConversatio
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
+
+  // Count the cooldown down, one second at a time.
+  const cooling = cooldown !== null;
+  useEffect(() => {
+    if (!cooling) return;
+    const timer = setInterval(() => setCooldown((s) => (s === null || s <= 1 ? null : s - 1)), 1000);
+    return () => clearInterval(timer);
+  }, [cooling]);
 
   // Leaving the chat (switching, new chat, closing the page) cancels an answer in progress.
   useEffect(() => () => abortRef.current?.abort(), []);
@@ -67,12 +77,13 @@ export function Chat({ conversationId, initialMessages, documents, onConversatio
 
   async function send() {
     const question = input.trim();
-    if (!question || loading) return;
+    if (!question || loading || cooling) return;
 
+    const questionId = crypto.randomUUID();
     const answerId = crypto.randomUUID();
     setMessages((m) => [
       ...m,
-      { id: crypto.randomUUID(), role: "user", content: question },
+      { id: questionId, role: "user", content: question },
       { id: answerId, role: "assistant", content: "", sources: [], status: "streaming" },
     ]);
     setInput("");
@@ -98,6 +109,11 @@ export function Chat({ conversationId, initialMessages, documents, onConversatio
     } catch (err) {
       if (controller.signal.aborted) {
         updateAnswer(answerId, () => ({ status: "stopped" }));
+      } else if (err instanceof ApiError && err.status === 429 && err.retryAfter && err.retryAfter <= 300) {
+        // Slow down: not an error in the chat. Take the question back into the box and wait.
+        setMessages((all) => all.filter((msg) => msg.id !== questionId && msg.id !== answerId));
+        setInput(question);
+        setCooldown(err.retryAfter);
       } else {
         // Drop an empty answer bubble, keep any partial text, then show the error.
         setMessages((all) => [
@@ -150,6 +166,13 @@ export function Chat({ conversationId, initialMessages, documents, onConversatio
         </div>
       </div>
 
+      {/* Rate limit notice */}
+      {cooling && (
+        <p role="status" className="border-t border-amber-200 bg-amber-50 px-4 py-2 text-center text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-300">
+          You&apos;re asking questions too quickly. You can ask again in {cooldown}s. Your question is saved in the box.
+        </p>
+      )}
+
       {/* Input */}
       <form
         className="border-t border-zinc-200 px-4 py-3 dark:border-zinc-800"
@@ -189,10 +212,10 @@ export function Chat({ conversationId, initialMessages, documents, onConversatio
           ) : (
             <button
               type="submit"
-              disabled={!input.trim()}
+              disabled={!input.trim() || cooling}
               className="h-10 rounded-md bg-zinc-900 px-4 text-sm font-medium text-white hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-40 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
             >
-              Send
+              {cooling ? `Wait ${cooldown}s` : "Send"}
             </button>
           )}
         </div>

@@ -54,6 +54,11 @@ export function toClientError(err) {
     return { status, body: { error: message } };
   }
 
+  // Rate limits (429 per visitor, 503 for the site's daily cap): tell the client how long to wait.
+  if (err.retryAfter) {
+    return { status: err.status, retryAfter: err.retryAfter, body: { error: err.message, retryAfter: err.retryAfter } };
+  }
+
   // 4xx errors we created on purpose, plus Express's own (e.g. malformed JSON → 400).
   if (err.expose && err.status >= 400 && err.status < 500) {
     const message = err.type === "entity.parse.failed" ? "Malformed JSON body." : err.message;
@@ -91,10 +96,10 @@ export function errorHandler(err, req, res, next) {
   const { status, body, retryAfter } = toClientError(err);
 
   // Server-side problems: keep the full details in the server log only.
-  if (status >= 500) req.log.error({ err }, "Request failed");
+  if (status >= 500 && !err.retryAfter) req.log.error({ err }, "Request failed");
 
   if (retryAfter) res.set("Retry-After", String(retryAfter));
   // 5xx: include the request id, so a user report ("it said something went wrong") can be
   // matched to its log entry: grep <requestId> logs/current.log
-  res.status(status).json(status >= 500 ? { ...body, requestId: req.id } : body);
+  res.status(status).json(status >= 500 && !err.retryAfter ? { ...body, requestId: req.id } : body);
 }

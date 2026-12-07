@@ -2,7 +2,8 @@ import { ChatGoogleGenerativeAI } from "@langchain/google-genai";
 import { ChatPromptTemplate, MessagesPlaceholder } from "@langchain/core/prompts";
 import { AIMessage, HumanMessage } from "@langchain/core/messages";
 import { parsePartialJson } from "@langchain/core/output_parsers";
-import { getVectorStore, withRateLimitRetry } from "./vectorStore.js";
+import { getVectorStore } from "./vectorStore.js";
+import { retryingStream, withRetry } from "./retry.js";
 import { answerSchema, geminiAnswerSchema, NO_ANSWER } from "./answerSchema.js";
 import { logger } from "../logger.js";
 
@@ -37,7 +38,18 @@ function getBaseModel() {
     apiKey: process.env.GOOGLE_API_KEY,
     model: process.env.GEMINI_CHAT_MODEL,
     temperature: 0, // same question → same answer; no creative variation
+    // Hard cap on the length of one answer: bounds the cost of a single request.
+    maxOutputTokens: Number(process.env.GEMINI_MAX_OUTPUT_TOKENS) || 2048,
   });
+}
+
+// Tokens are what Gemini bills and rate-limits by, so every answer's usage is logged.
+function logUsage(usage, mode) {
+  if (!usage) return;
+  logger.info(
+    { mode, inputTokens: usage.input_tokens, outputTokens: usage.output_tokens, totalTokens: usage.total_tokens },
+    "LLM usage",
+  );
 }
 
 // The chat model, constrained to return JSON matching answerSchema.
@@ -61,7 +73,7 @@ export async function rewriteForSearch(question, { history = [], summary = null 
     .map((m) => `${m.role === "user" ? "User" : "Assistant"}: ${m.content}`)
     .join("\n");
 
-  const response = await withRateLimitRetry(() =>
+  const response = await withRetry(() =>
     getBaseModel().invoke([
       [
         "system",
@@ -156,7 +168,8 @@ export async function answerQuestion(question, { history = [], summary = null, c
   if (!messages) return NOT_FOUND;
 
   for (let attempt = 1; attempt <= 2; attempt++) {
-    const response = await withRateLimitRetry(() => getChatModel().invoke(messages));
+    const response = await withRetry(() => getChatModel().invoke(messages), { label: "gemini-answer" });
+    logUsage(response.usage_metadata, "answer");
     const result = validate(response.text, docs);
     if (result) return result;
     logger.warn({ attempt }, "Model answer failed validation");
@@ -187,9 +200,11 @@ export async function* streamAnswer(question, { signal, history = [], summary = 
 
   let raw = "";
   let sent = 0; // how many characters of "answer" have been yielded so far
-  const stream = await getChatModel().stream(messages, { signal });
-  for await (const chunk of stream) {
+  let usage;
+  const chunks = retryingStream(() => getChatModel().stream(messages, { signal }), { label: "gemini-stream" });
+  for await (const chunk of chunks) {
     raw += chunk.text;
+    if (chunk.usage_metadata) usage = chunk.usage_metadata;
     const partial = parsePartialJson(raw);
     const answerSoFar = typeof partial?.answer === "string" ? partial.answer : "";
     if (answerSoFar.length > sent) {
@@ -198,11 +213,12 @@ export async function* streamAnswer(question, { signal, history = [], summary = 
     }
   }
 
+  logUsage(usage, "stream");
   let result = validate(raw, docs);
   if (!result) {
     // One retry without streaming. The client replaces the preview with the final "result".
     logger.warn("Streamed answer failed validation, retrying once");
-    const response = await withRateLimitRetry(() => getChatModel().invoke(messages, { signal }));
+    const response = await withRetry(() => getChatModel().invoke(messages, { signal }), { label: "gemini-answer" });
     result = validate(response.text, docs);
   }
   if (!result) throw invalidAnswerError();

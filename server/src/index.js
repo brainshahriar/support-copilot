@@ -10,6 +10,7 @@ import { conversationsRouter } from "./routes/conversations.js";
 import { errorHandler, notFound } from "./middleware/errorHandler.js";
 import { initDatabase } from "./db/postgres.js";
 import { initCache } from "./db/redis.js";
+import { chatLimit, generalLimit, uploadLimit } from "./middleware/rateLimit.js";
 
 const app = express();
 
@@ -19,7 +20,12 @@ const allowedOrigins = (process.env.CORS_ORIGIN || "http://localhost:3000")
   .split(",")
   .map((origin) => origin.trim());
 
-app.use(cors({ origin: allowedOrigins }));
+// Behind a load balancer or proxy (AWS ALB, nginx), req.ip would be the proxy's address and every
+// visitor would share one rate limit. Set TRUST_PROXY=1 (number of proxies in front) when deployed.
+if (process.env.TRUST_PROXY) app.set("trust proxy", Number(process.env.TRUST_PROXY) || process.env.TRUST_PROXY);
+
+// Expose these headers to the browser (by default it can only read a few basic ones).
+app.use(cors({ origin: allowedOrigins, exposedHeaders: ["Retry-After", "X-Request-Id"] }));
 
 // One log line per request: id, method, path, status code and time taken.
 // The request body is never logged (questions can be private). Every route also gets `req.log`,
@@ -52,9 +58,11 @@ app.get("/api/health", (req, res) => {
   res.json({ status: "ok" });
 });
 
-app.use("/api/chat", chatRouter);
-app.use("/api/ingest", ingestRouter);
-app.use("/api/conversations", conversationsRouter);
+// Each group has its own limits (see middleware/rateLimit.js). The limiter runs before the route,
+// so a rejected request costs almost nothing: no body parsing of an upload, no Gemini call.
+app.use("/api/chat", chatLimit, chatRouter);
+app.use("/api/ingest", uploadLimit, ingestRouter);
+app.use("/api/conversations", generalLimit, conversationsRouter);
 
 // These two must come after all routes.
 app.use(notFound);

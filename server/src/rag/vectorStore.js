@@ -1,7 +1,7 @@
 import { ChromaClient } from "chromadb";
 import { Chroma } from "@langchain/community/vectorstores/chroma";
 import { GoogleGenerativeAIEmbeddings } from "@langchain/google-genai";
-import { logger } from "../logger.js";
+import { withRetry } from "./retry.js";
 
 export const COLLECTION_NAME = "support_docs";
 
@@ -21,25 +21,10 @@ export function getChromaClient() {
   });
 }
 
-const MAX_RATE_LIMIT_RETRIES = 5;
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-// Gemini's free tier allows 100 embedding requests per minute, and every chunk
-// counts as one request. On a 429, wait as long as Gemini asks ("retry in 26s")
-// and try the same batch again.
-export async function withRateLimitRetry(fn) {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return await fn();
-    } catch (err) {
-      const isRateLimit = err?.status === 429 || /\b429\b/.test(String(err?.message));
-      if (!isRateLimit || attempt >= MAX_RATE_LIMIT_RETRIES) throw err;
-      const seconds = Number(String(err.message).match(/retry in ([\d.]+)s/i)?.[1] ?? 30);
-      logger.warn({ waitSeconds: Math.ceil(seconds), attempt: attempt + 1 }, "Gemini rate limit reached, waiting before retry");
-      await sleep((seconds + 1) * 1000);
-    }
-  }
-}
+// Embedding a whole document sends one request per chunk, and Gemini's free tier allows about
+// 100 per minute. An upload may therefore have to wait out a quota window (up to ~65s), which
+// is fine for an upload but not for a question (those use the short default in withRetry).
+const INGEST_RETRY = { retries: 5, maxWaitMs: 65_000, label: "gemini-embed-documents" };
 
 // LangChain's Gemini embeddings swallow a failed batch request and return empty
 // vectors in its place, hiding the real error. This version sends batches one
@@ -49,10 +34,9 @@ class StrictGeminiEmbeddings extends GoogleGenerativeAIEmbeddings {
     const vectors = [];
     for (let i = 0; i < documents.length; i += this.maxBatchSize) {
       const batch = documents.slice(i, i + this.maxBatchSize);
-      const res = await withRateLimitRetry(() =>
-        this.client.batchEmbedContents({
-          requests: batch.map((doc) => this._convertToContent(doc)),
-        }),
+      const res = await withRetry(
+        () => this.client.batchEmbedContents({ requests: batch.map((doc) => this._convertToContent(doc)) }),
+        INGEST_RETRY,
       );
       for (const e of res.embeddings) {
         if (!e.values?.length) throw new Error("Gemini returned an empty embedding");
@@ -63,7 +47,7 @@ class StrictGeminiEmbeddings extends GoogleGenerativeAIEmbeddings {
   }
 
   async _embedQueryContent(text) {
-    return withRateLimitRetry(() => super._embedQueryContent(text));
+    return withRetry(() => super._embedQueryContent(text), { label: "gemini-embed-query" });
   }
 }
 
